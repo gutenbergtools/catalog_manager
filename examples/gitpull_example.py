@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Example worker for the Catalog Manager job queue API.
 
-This file is an example. It is not part of the Django app. Run it on the system
-that has gitpull.py and the checkout directories.
+Run this on the system that has gitpull.py and the checkout directories.
 
-It claims a job, runs gitpull.py, and reports success or failure. Use
---enqueue to add a job instead of working.
+Add a job:
+
+    python gitpull_example.py --enqueue 12345 --target-root /var/lib/pg/gitpull
+
+Pull and run one job:
+
+    python gitpull_example.py --once
 """
 
 import argparse
@@ -19,86 +23,110 @@ import time
 import urllib.request
 
 
-def call(url, token, payload=None):
-    data = json.dumps(payload or {}).encode("utf-8")
+def post(url, token, payload):
+    """Send JSON to the API and return the JSON response."""
     request = urllib.request.Request(
         url,
-        data=data,
+        data=json.dumps(payload).encode("utf-8"),
         method="POST",
-        headers={"Authorization": "Bearer %s" % token, "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
     )
     with urllib.request.urlopen(request, timeout=30) as response:
-        return json.loads(response.read().decode("utf-8") or "null")
+        return json.loads(response.read().decode("utf-8"))
 
 
-def claim(base, token, worker, kind):
-    return call("%s/api/jobs/claim/" % base, token, {"worker": worker, "kind": kind}).get("job")
+def enqueue_job(base_url, token, ebook, target_root):
+    """Add a gitpull job to the queue."""
+    return post(
+        f"{base_url}/api/jobs/",
+        token,
+        {
+            "kind": "gitpull",
+            "payload": {"ebook": ebook, "target_root": target_root},
+        },
+    )
 
 
-def report(base, token, job_id, action, payload):
-    return call("%s/api/jobs/%s/%s/" % (base, job_id, action), token, payload)
+def claim_job(base_url, token, worker):
+    """Pull the next gitpull job from the queue."""
+    response = post(
+        f"{base_url}/api/jobs/claim/",
+        token,
+        {"worker": worker, "kind": "gitpull"},
+    )
+    return response["job"]
 
 
 def run_gitpull(command, ebook, target_root):
-    args = shlex.split(command) + [str(ebook), target_root]
+    """Run gitpull.py for one ebook."""
+    args = shlex.split(command, posix=os.name != "nt") + [str(ebook), target_root]
     result = subprocess.run(args, capture_output=True, text=True)
-    if result.returncode:
+    if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout).strip())
     return (result.stdout or "").strip()
+
+
+def report_success(base_url, token, job_id, result):
+    post(f"{base_url}/api/jobs/{job_id}/complete/", token, {"result": result})
+
+
+def report_failure(base_url, token, job_id, error):
+    post(f"{base_url}/api/jobs/{job_id}/fail/", token, {"error": error})
+
+
+def work_once(base_url, token, worker, command):
+    """Claim one job, run gitpull, and report the result."""
+    job = claim_job(base_url, token, worker)
+    if job is None:
+        print("No jobs.")
+        return
+
+    job_id = job["id"]
+    ebook = job["payload"]["ebook"]
+    target_root = job["payload"]["target_root"]
+
+    try:
+        output = run_gitpull(command, ebook, target_root)
+    except Exception as error:
+        report_failure(base_url, token, job_id, str(error))
+        print(f"Job {job_id} failed: {error}")
+    else:
+        report_success(base_url, token, job_id, output)
+        print(f"Job {job_id} completed.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api-url", default=os.environ.get("JOBQUEUE_API_URL", "http://127.0.0.1:8000"))
     parser.add_argument("--token", default=os.environ.get("JOBQUEUE_API_TOKEN", ""))
-    parser.add_argument("--worker", default=os.environ.get("JOBQUEUE_WORKER_NAME", socket.gethostname()))
+    parser.add_argument("--worker", default=socket.gethostname())
     parser.add_argument("--command", default=os.environ.get("GITPULL_COMMAND", "python3 gitpull.py"))
-    parser.add_argument("--kind", default="gitpull")
     parser.add_argument("--enqueue", type=int, metavar="EBOOK", help="add a job and exit")
     parser.add_argument("--target-root", default="")
-    parser.add_argument("--once", action="store_true")
+    parser.add_argument("--once", action="store_true", help="run one job and exit")
     parser.add_argument("--sleep", type=int, default=5)
     args = parser.parse_args()
 
     if not args.token:
         sys.exit("Set JOBQUEUE_API_TOKEN or pass --token.")
 
-    base = args.api_url.rstrip("/")
+    base_url = args.api_url.rstrip("/")
+
     if args.enqueue:
         if not args.target_root:
             sys.exit("Pass --target-root with --enqueue.")
-        job = call(
-            "%s/api/jobs/" % base,
-            args.token,
-            {"kind": args.kind, "payload": {"ebook": args.enqueue, "target_root": args.target_root}},
-        )
+        job = enqueue_job(base_url, args.token, args.enqueue, args.target_root)
         print(json.dumps(job, indent=2))
         return
 
     while True:
-        job = claim(base, args.token, args.worker, args.kind)
-        if job is None:
-            print("No job.")
-            if args.once:
-                return
-            time.sleep(args.sleep)
-            continue
-
-        try:
-            output = run_gitpull(
-                args.command,
-                job["payload"]["ebook"],
-                job["payload"]["target_root"],
-            )
-        except Exception as exc:
-            report(base, args.token, job["id"], "fail", {"error": str(exc)})
-            print("Job %s failed: %s" % (job["id"], exc))
-        else:
-            report(base, args.token, job["id"], "complete", {"result": output})
-            print("Job %s completed." % job["id"])
-
+        work_once(base_url, args.token, args.worker, args.command)
         if args.once:
             return
+        time.sleep(args.sleep)
 
 
 if __name__ == "__main__":
