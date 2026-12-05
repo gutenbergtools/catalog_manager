@@ -72,11 +72,8 @@ Keep the schema name in `AUTH_SCHEMA`; it must match the `search_path` in `DATAB
 
 ## Job queue (gitpull)
 
-Catalog Manager stores jobs in Postgres and exposes an API. A worker on the
-PGLAF system pulls a job, runs `gitpull.py` on its own host, and reports the
-result. Catalog Manager never runs gitpull.
-
-The queue is the `jobs_job` table in the Django schema.
+Catalog Manager stores jobs in Postgres and exposes an API. The queue is the
+`jobs_job` table in the Django schema.
 
 ### Setup
 
