@@ -114,8 +114,6 @@ AUTH_SCHEMA = "django"
 # ---------------------------------------------------------------------------
 # Shared token for the /api/jobs/ endpoints. Empty disables the API.
 # JOBQUEUE_API_TOKEN = "replace-with-a-long-random-secret"
-# Path stored in each job. It is resolved on the worker host.
-# GITPULL_TARGET_ROOT = "/var/lib/catalog_manager/gitpull"
 # GITPULL_MAX_ATTEMPTS = 3
 # How long a claimed job is leased before another worker may claim it.
 # JOBQUEUE_LEASE_SECONDS = 3600

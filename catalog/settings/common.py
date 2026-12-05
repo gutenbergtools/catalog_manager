@@ -172,7 +172,6 @@ CATALOGUER_GROUP = env("CATALOGUER_GROUP", "cataloguer")
 # runs gitpull on its own host, and reports the result. The Django app never
 # runs gitpull.
 JOBQUEUE_API_TOKEN = env("JOBQUEUE_API_TOKEN", "")
-GITPULL_TARGET_ROOT = env("GITPULL_TARGET_ROOT", str(BASE_DIR / "var" / "gitpull"))
 GITPULL_MAX_ATTEMPTS = int(env("GITPULL_MAX_ATTEMPTS", "3"))
 # How long a claimed job is leased before another worker may claim it.
 JOBQUEUE_LEASE_SECONDS = int(env("JOBQUEUE_LEASE_SECONDS", "3600"))

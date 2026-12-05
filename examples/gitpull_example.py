@@ -31,8 +31,8 @@ def call(url, token, payload=None):
         return json.loads(response.read().decode("utf-8") or "null")
 
 
-def claim(base, token, worker):
-    return call("%s/api/jobs/claim/" % base, token, {"worker": worker}).get("job")
+def claim(base, token, worker, kind):
+    return call("%s/api/jobs/claim/" % base, token, {"worker": worker, "kind": kind}).get("job")
 
 
 def report(base, token, job_id, action, payload):
@@ -53,8 +53,9 @@ def main():
     parser.add_argument("--token", default=os.environ.get("JOBQUEUE_API_TOKEN", ""))
     parser.add_argument("--worker", default=os.environ.get("JOBQUEUE_WORKER_NAME", socket.gethostname()))
     parser.add_argument("--command", default=os.environ.get("GITPULL_COMMAND", "python3 gitpull.py"))
+    parser.add_argument("--kind", default="gitpull")
     parser.add_argument("--enqueue", type=int, metavar="EBOOK", help="add a job and exit")
-    parser.add_argument("--target-root", default=os.environ.get("GITPULL_TARGET_ROOT", ""))
+    parser.add_argument("--target-root", default="")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--sleep", type=int, default=5)
     args = parser.parse_args()
@@ -69,13 +70,13 @@ def main():
         job = call(
             "%s/api/jobs/" % base,
             args.token,
-            {"ebook": args.enqueue, "target_root": args.target_root},
+            {"kind": args.kind, "payload": {"ebook": args.enqueue, "target_root": args.target_root}},
         )
         print(json.dumps(job, indent=2))
         return
 
     while True:
-        job = claim(base, args.token, args.worker)
+        job = claim(base, args.token, args.worker, args.kind)
         if job is None:
             print("No job.")
             if args.once:
@@ -84,7 +85,11 @@ def main():
             continue
 
         try:
-            output = run_gitpull(args.command, job["ebook"], job["target_root"])
+            output = run_gitpull(
+                args.command,
+                job["payload"]["ebook"],
+                job["payload"]["target_root"],
+            )
         except Exception as exc:
             report(base, args.token, job["id"], "fail", {"error": str(exc)})
             print("Job %s failed: %s" % (job["id"], exc))

@@ -93,10 +93,24 @@ turns the API off.
 curl -X POST https://catalog.example.org/api/jobs/ \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"ebook": 12345, "target_root": "/var/lib/pg/gitpull", "requested_by": "dopull"}'
+  -d '{"kind":"gitpull","payload":{"ebook":12345,"target_root":"/var/lib/pg/gitpull"},"requested_by":"dopull"}'
 ```
 
-`target_root` is a path on the worker host. The default is `GITPULL_TARGET_ROOT`.
+`payload` is stored as JSONB and can be any JSON object. The gitpull example
+uses `ebook` and `target_root`. Another job can use different fields:
+
+```bash
+curl -X POST https://catalog.example.org/api/jobs/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"metadata","payload":{"book":123}}'
+```
+
+`idempotency_key` is optional. If omitted, it is derived from `kind` and
+`payload`.
+
+`target_root` is a path on the worker host. The gitpull worker reads it from
+the payload.
 
 A new job returns `201`. A job that is already queued or running returns `200`
 with the same job.
@@ -107,10 +121,11 @@ with the same job.
 curl -X POST https://catalog.example.org/api/jobs/claim/ \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"worker": "pglaf-host-1"}'
+  -d '{"worker": "pglaf-host-1", "kind": "gitpull"}'
 ```
 
-It returns the next queued job, or `{"job": null}`.
+It returns the next queued job, or `{"job": null}`. A worker can send `kind`
+to pull only jobs it handles.
 
 ### Report the result
 
@@ -138,7 +153,7 @@ read-only Job queue page.
 
 ### Behavior
 
-- One active job is allowed per ebook and target.
+- One active job is allowed per kind and idempotency key.
 - Claim, complete, and fail are conditional updates.
 - A failed job returns to `queued` until `max_attempts` is reached.
 

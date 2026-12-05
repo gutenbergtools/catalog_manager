@@ -5,7 +5,7 @@ from .models import Job
 
 @admin.register(Job)
 class JobAdmin(admin.ModelAdmin):
-    list_display = ("id", "kind", "state", "ebook", "attempt", "requested_by", "created_at", "finished_at")
+    list_display = ("id", "kind", "state", "payload", "attempt", "requested_by", "created_at", "finished_at")
     list_filter = ("kind", "state")
     ordering = ("-id",)
     readonly_fields = (

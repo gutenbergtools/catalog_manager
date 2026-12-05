@@ -1,12 +1,12 @@
 """Job queue operations.
 
 The API is the queue. A producer adds a job. A worker on another system claims
-it, runs gitpull on its own host, and reports the result. Every transition is
+it, runs the work on its own host, and reports the result. Every transition is
 a conditional UPDATE. A running job older than the lease can be claimed again.
 """
 
 import hashlib
-import os
+import json
 from datetime import timedelta
 
 from django.conf import settings
@@ -19,31 +19,15 @@ from .models import Job
 ACTIVE_STATES = (Job.State.QUEUED, Job.State.RUNNING)
 
 
-def _key(ebook, target_root):
-    digest = hashlib.sha256(target_root.encode("utf-8")).hexdigest()[:16]
-    return "ebook:%s:%s" % (ebook, digest)
+def _key(kind, payload):
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return "%s:%s" % (kind, hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16])
 
 
-def enqueue_gitpull(ebook, target_root=None, requested_by="", max_attempts=None):
-    """Queue one gitpull, or return an active job for the same target."""
-    ebook = int(ebook)
-    if ebook <= 0:
-        raise ValueError("ebook must be a positive integer.")
-    target_root = os.path.abspath(os.path.normpath(str(target_root or settings.GITPULL_TARGET_ROOT)))
-    attempts = int(max_attempts or settings.GITPULL_MAX_ATTEMPTS)
-    attempts = max(1, min(attempts, settings.GITPULL_MAX_ATTEMPTS))
-    return enqueue_job(
-        "gitpull",
-        _key(ebook, target_root),
-        {"ebook": ebook, "target_root": target_root},
-        requested_by=requested_by,
-        max_attempts=attempts,
-    )
-
-
-def enqueue_job(kind, idempotency_key, payload, *, requested_by="", max_attempts=3):
+def enqueue_job(kind, payload, *, idempotency_key=None, requested_by="", max_attempts=3):
     """Insert a job, or return the active job with the same key."""
-    max_attempts = max(1, int(max_attempts))
+    idempotency_key = idempotency_key or _key(kind, payload)
+    max_attempts = max(1, min(int(max_attempts), settings.GITPULL_MAX_ATTEMPTS))
     with transaction.atomic():
         try:
             with transaction.atomic():
@@ -66,17 +50,17 @@ def enqueue_job(kind, idempotency_key, payload, *, requested_by="", max_attempts
         return job, True
 
 
-def claim_job(worker=""):
+def claim_job(worker="", kind=None):
     """Give the next queued job to one worker and lease it."""
     now = timezone.now()
     cutoff = now - timedelta(seconds=settings.JOBQUEUE_LEASE_SECONDS)
     with transaction.atomic():
-        job = (
-            Job.objects.select_for_update(skip_locked=True)
-            .filter(Q(state=Job.State.QUEUED) | Q(state=Job.State.RUNNING, started_at__lt=cutoff))
-            .order_by("created_at", "id")
-            .first()
+        jobs = Job.objects.select_for_update(skip_locked=True).filter(
+            Q(state=Job.State.QUEUED) | Q(state=Job.State.RUNNING, started_at__lt=cutoff)
         )
+        if kind:
+            jobs = jobs.filter(kind=kind)
+        job = jobs.order_by("created_at", "id").first()
         if job is None:
             return None
         job.state = Job.State.RUNNING

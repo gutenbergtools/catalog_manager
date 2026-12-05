@@ -56,7 +56,3 @@ class Job(models.Model):
 
     def __str__(self):
         return "%s job %s (%s)" % (self.kind, self.pk, self.state)
-
-    @property
-    def ebook(self):
-        return self.payload.get("ebook")

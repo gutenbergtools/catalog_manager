@@ -14,7 +14,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from .models import Job
-from .service import claim_job, complete_job, enqueue_gitpull, fail_job
+from .service import claim_job, complete_job, enqueue_job, fail_job
 
 
 def _error(message, status, headers=None):
@@ -50,17 +50,16 @@ def _body(request):
 
 
 def _job(job):
-    data = {
+    return {
         "id": job.pk,
+        "kind": job.kind,
         "state": job.state,
-        "ebook": job.payload.get("ebook"),
-        "target_root": job.payload.get("target_root"),
+        "payload": job.payload,
         "attempt": job.attempt,
         "max_attempts": job.max_attempts,
         "worker": job.worker,
         "last_error": job.last_error,
     }
-    return data
 
 
 @csrf_exempt
@@ -71,20 +70,29 @@ def jobs(request):
         return _list(request)
     try:
         body = _body(request)
-        ebook = int(body["ebook"])
-        target_root = body.get("target_root", settings.GITPULL_TARGET_ROOT)
+        kind = body.get("kind")
+        payload = body.get("payload")
         requested_by = body.get("requested_by", "api")
         max_attempts = int(body.get("max_attempts", settings.GITPULL_MAX_ATTEMPTS))
-        if ebook <= 0 or max_attempts <= 0:
+        idempotency_key = body.get("idempotency_key")
+        if not isinstance(kind, str) or not kind:
             raise ValueError
-        if not isinstance(target_root, str) or not target_root.strip():
+        if not isinstance(payload, dict):
             raise ValueError
-        if not isinstance(requested_by, str):
+        if not isinstance(requested_by, str) or max_attempts <= 0:
             raise ValueError
-    except (KeyError, TypeError, ValueError):
+        if idempotency_key is not None and not isinstance(idempotency_key, str):
+            raise ValueError
+    except (TypeError, ValueError):
         return _error("Invalid job request.", 400)
 
-    job, created = enqueue_gitpull(ebook, target_root, requested_by=requested_by, max_attempts=max_attempts)
+    job, created = enqueue_job(
+        kind,
+        payload,
+        idempotency_key=idempotency_key,
+        requested_by=requested_by,
+        max_attempts=max_attempts,
+    )
     return JsonResponse(_job(job), status=201 if created else 200)
 
 
@@ -117,7 +125,10 @@ def job_action(request, action, pk=None):
         return _error(str(exc), 400)
 
     if action == "claim":
-        job = claim_job(body.get("worker", ""))
+        kind = body.get("kind")
+        if kind is not None and not isinstance(kind, str):
+            return _error("Invalid kind.", 400)
+        job = claim_job(body.get("worker", ""), kind)
         if job is None:
             return JsonResponse({"job": None})
         return JsonResponse({"job": _job(job)})
