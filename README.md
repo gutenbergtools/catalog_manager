@@ -125,7 +125,8 @@ python gitpull_worker.py
 ```
 
 The worker runs one job at a time. A job that fails is tried once more, then
-marked `failed`. If the worker stops in the middle of a job, the job runs again.
+marked `failed`. If the worker is killed while a job runs, the job goes back in
+the queue and runs again. The worker checks for this every ten minutes.
 
 The worker signs in with its own database role. That role needs to read and
 write the job tables in the Django schema. If Catalog Manager does not use the
@@ -152,7 +153,9 @@ SELECT id, status, attempts, args FROM django.procrastinate_jobs ORDER BY id DES
 ```
 
 A job is `todo` while it waits, `doing` while it runs, then `succeeded` or
-`failed`. The Django admin also lists the jobs.
+`failed`. The Django admin also lists the jobs. The worker adds one
+`retry_stalled_jobs` job every ten minutes, so the table grows by about 150 rows
+a day.
 
 ## Tests
 

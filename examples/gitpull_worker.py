@@ -42,4 +42,13 @@ def gitpull(ebook, target_root):
     subprocess.run(command + [str(ebook), target_root], check=True)
 
 
+# A worker that is killed outright leaves its job "doing". This puts such jobs
+# back in the queue. It runs every ten minutes.
+@app.periodic(cron="*/10 * * * *")
+@app.task(queue="gitpull", queueing_lock="retry_stalled_jobs")
+async def retry_stalled_jobs(timestamp):
+    for job in await app.job_manager.get_stalled_jobs(queue="gitpull"):
+        await app.job_manager.retry_job(job)
+
+
 app.run_worker(queues=["gitpull"])
