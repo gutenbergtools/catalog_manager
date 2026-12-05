@@ -57,7 +57,7 @@ def jobs(request):
         body = _body(request)
         kind = body["kind"]
         payload = body.get("payload", {})
-        if not isinstance(kind, str) or not 0 < len(kind) <= 128 or not isinstance(payload, dict):
+        if not isinstance(kind, str) or not kind or len(kind) > 128 or not isinstance(payload, dict):
             raise ValueError
     except (KeyError, TypeError, ValueError):
         return _error('Send {"kind": "gitpull", "payload": {...}}.', 400)

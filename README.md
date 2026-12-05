@@ -152,7 +152,7 @@ SELECT id, status, attempts, args FROM django.procrastinate_jobs ORDER BY id DES
 ```
 
 A job is `todo` while it waits, `doing` while it runs, then `succeeded` or
-`failed`. The Django admin also has a read-only job list.
+`failed`. The Django admin also lists the jobs.
 
 ## Tests
 

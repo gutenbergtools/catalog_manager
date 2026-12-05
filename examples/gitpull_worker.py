@@ -38,7 +38,7 @@ app = procrastinate.App(
 @app.task(name="gitpull", queue="gitpull", retry=1)
 def gitpull(ebook, target_root):
     """Run gitpull.py for one ebook."""
-    command = shlex.split(os.environ.get("GITPULL_COMMAND", "python3 gitpull.py"), posix=os.name != "nt")
+    command = shlex.split(os.environ.get("GITPULL_COMMAND", "python3 gitpull.py"))
     subprocess.run(command + [str(ebook), target_root], check=True)
 
 
