@@ -15,6 +15,7 @@ The queue tables live in the same schema as Catalog Manager's own tables. Set
 DB_SCHEMA too if Catalog Manager does not use the default, "django".
 """
 
+import json
 import logging
 import os
 from pathlib import Path
@@ -42,13 +43,18 @@ UPSTREAM_REPO_DIR = os.getenv("UPSTREAM_REPO_DIR") or "https://github.com/gutenb
 
 # retry=1: a job that fails is tried one more time, then marked failed.
 @app.task(name="gitpull", queue="gitpull", retry=1)
-def gitpull(ebook):
+def gitpull(ebook, metadata=None):
     """Pull the latest files for one ebook, then ask for a catalog update."""
     origin = f"{UPSTREAM_REPO_DIR}{ebook}.git/"
     target = os.path.join(PUBLIC, "files", str(ebook))
     os.makedirs(target, exist_ok=True)
     if not update_folder(origin, target):
         raise RuntimeError(f"gitpull failed for ebook {ebook}")
+
+    if metadata is not None:
+        # A new book's catalog record, the contents of the Workflow's JSON
+        # file. fileinfo.py reads it from here.
+        Path(PRIVATE, "logs", "json", f"{ebook}.json").write_text(json.dumps(metadata), encoding="utf-8")
 
     # The dopush stage indexes the ebook when it finds this file. puller.py
     # moved a trigger file there. Here the job itself is the trigger.

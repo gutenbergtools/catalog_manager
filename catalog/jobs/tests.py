@@ -40,6 +40,16 @@ class JobApiTests(TestCase):
         app.configure_task.return_value.defer.assert_called_once_with()
 
     @mock.patch("catalog.jobs.views.app")
+    def test_passes_nested_payload_unchanged(self, app):
+        app.configure_task.return_value.defer.return_value = 9
+        metadata = {"DATA": {"TITLE": "Birds", "NOTIFY": ["reader@example.org"]}}
+
+        response = self.post({"kind": "gitpull", "payload": {"ebook": 5, "metadata": metadata}})
+
+        self.assertEqual(response.status_code, 201)
+        app.configure_task.return_value.defer.assert_called_once_with(ebook=5, metadata=metadata)
+
+    @mock.patch("catalog.jobs.views.app")
     def test_rejects_bad_request(self, app):
         bodies = [
             {},

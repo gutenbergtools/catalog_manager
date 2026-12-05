@@ -492,9 +492,9 @@ class InviteTests(TestCase):
 
 class ForwardedHostTests(SimpleTestCase):
     def test_links_use_the_public_host_behind_the_proxy(self):
-        with override_settings(USE_X_FORWARDED_HOST=True, ALLOWED_HOSTS=["opds-test.pglaf.org"]):
+        with override_settings(USE_X_FORWARDED_HOST=True, ALLOWED_HOSTS=["catalog.example.org"]):
             bad = self.client.get("/login/", HTTP_X_FORWARDED_HOST="bad.example.org")
-            response = self.client.get("/login/", HTTP_X_FORWARDED_HOST="opds-test.pglaf.org")
+            response = self.client.get("/login/", HTTP_X_FORWARDED_HOST="catalog.example.org")
         self.assertEqual(bad.status_code, 400)  # forwarded hosts are still validated
         self.assertEqual(response.status_code, 200)
 

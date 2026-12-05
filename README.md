@@ -69,6 +69,7 @@ Keep the schema name in `AUTH_SCHEMA`; it must match the `search_path` in `DATAB
   - `catalog_manager.service` — systemd unit
   - `apache-catalog_manager.conf` — Apache reverse proxy
   - `gitpull_producer.py` — adds a gitpull job over HTTPS
+  - `gitpull_post_receive.sh` — Git hook that adds a job on each push to a book's `main` branch
   - `gitpull_worker.py` — waits for gitpull jobs and runs them on ibiblio
 
 ## Job queue (gitpull)
@@ -99,8 +100,19 @@ The API returns the new job:
 {"id": 17, "kind": "gitpull", "payload": {"ebook": 12345}}
 ```
 
-`payload` can be any JSON object. A gitpull job only needs the ebook number.
-The worker works out where the files go on ibiblio.
+`payload` can be any JSON object. A job for an existing book only needs the
+ebook number. The worker works out where the files go on ibiblio.
+
+A new book also needs its catalog metadata. That is the JSON file the Workflow
+writes for the book. Put the contents of that file in `metadata`. Here `{}`
+stands for the whole file:
+
+```json
+{"kind": "gitpull", "payload": {"ebook": 12345, "metadata": {}}}
+```
+
+The worker writes it to `$PRIVATE/logs/json/<ebook number>.json`, where the
+catalog update reads it.
 
 `kind` is the name of the job and of its queue. A worker only takes the kinds
 it knows how to run, so a new kind needs its own worker:
@@ -125,8 +137,9 @@ python gitpull_worker.py
 
 It uses the same `PUBLIC`, `PRIVATE` and `UPSTREAM_REPO_DIR` variables as
 `puller.py`. For each job it pulls the ebook into `$PUBLIC/files/<ebook number>`,
-creating that folder if it is missing. It then creates the trigger file in
-`$PRIVATE/logs/dopush` that starts the catalog update.
+creating that folder if it is missing. If the job has `metadata`, it writes
+that file to `$PRIVATE/logs/json/<ebook number>.json`. It then creates the
+trigger file in `$PRIVATE/logs/dopush` that starts the catalog update.
 
 The worker runs one job at a time. A job that fails is tried once more, then
 marked `failed`. If the worker is killed while a job runs, the job goes back in
@@ -147,6 +160,20 @@ export JOBQUEUE_API_URL="https://catalog.example.org"
 export JOBQUEUE_API_TOKEN="<token>"
 python gitpull_producer.py --ebook 12345
 ```
+
+For a new book, the producer also looks in `PUSHDIR`, which is `/home/push`
+unless you set it, for `<ebook number>.json`. If the file is there, it sends
+the contents as `metadata`.
+
+### Call the producer from a git hook
+
+`examples/gitpull_post_receive.sh` is a Git `post-receive` hook. Installed on
+the Git server, it adds a job for a book each time its `main` branch changes.
+A push then updates the files on ibiblio without anyone adding a job by hand.
+
+The hook carries only the ebook number. If the Git server can also read the
+Workflow's `PUSHDIR` folder, a new book gets its metadata this way too.
+Otherwise the Workflow still has to add the job for a new book.
 
 ### Look at the jobs
 
