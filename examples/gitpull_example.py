@@ -7,9 +7,13 @@ Add a job:
 
     python gitpull_example.py --enqueue 12345 --target-root /var/lib/pg/gitpull
 
-Pull and run one job:
+Pull and run one pass:
 
     python gitpull_example.py --single-run
+
+Keep polling and retry failed jobs:
+
+    python gitpull_example.py
 """
 
 import argparse
@@ -70,32 +74,37 @@ def run_gitpull(command, ebook, target_root):
 
 
 def report_success(base_url, token, job_id, result):
-    post(f"{base_url}/api/jobs/{job_id}/complete/", token, {"result": result})
+    return post(f"{base_url}/api/jobs/{job_id}/complete/", token, {"result": result})
 
 
 def report_failure(base_url, token, job_id, error):
-    post(f"{base_url}/api/jobs/{job_id}/fail/", token, {"error": error})
+    return post(f"{base_url}/api/jobs/{job_id}/fail/", token, {"error": error})
 
 
 def work_once(base_url, token, worker, command):
-    """Claim one job, run gitpull, and report the result."""
+    """Claim one job, run gitpull, and report the result.
+
+    A failure puts the job back in the queue. The next pass claims it again.
+    """
     job = claim_job(base_url, token, worker)
     if job is None:
         print("No jobs.")
         return
 
     job_id = job["id"]
+    attempt = job["attempt"]
     ebook = job["payload"]["ebook"]
     target_root = job["payload"]["target_root"]
 
     try:
         output = run_gitpull(command, ebook, target_root)
     except Exception as error:
-        report_failure(base_url, token, job_id, str(error))
-        print(f"Job {job_id} failed: {error}")
+        result = report_failure(base_url, token, job_id, str(error))
+        print(f"Job {job_id} failed on attempt {attempt}: {error}")
+        print(f"Job {job_id} is {result['state']}.")
     else:
         report_success(base_url, token, job_id, output)
-        print(f"Job {job_id} completed.")
+        print(f"Job {job_id} completed on attempt {attempt}.")
 
 
 def main():
@@ -122,6 +131,7 @@ def main():
         print(json.dumps(job, indent=2))
         return
 
+    # A failed job is queued again, so the next pass retries it.
     while True:
         work_once(base_url, args.token, args.worker, args.command)
         if args.single_run:

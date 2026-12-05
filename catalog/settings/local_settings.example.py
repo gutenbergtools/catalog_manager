@@ -114,7 +114,7 @@ AUTH_SCHEMA = "django"
 # ---------------------------------------------------------------------------
 # Shared token for the /api/jobs/ endpoints. Empty disables the API.
 # JOBQUEUE_API_TOKEN = "replace-with-a-long-random-secret"
-# GITPULL_MAX_ATTEMPTS = 3
+# JOBQUEUE_MAX_ATTEMPTS = 3
 # How long a claimed job is leased before another worker may claim it.
 # JOBQUEUE_LEASE_SECONDS = 3600
 

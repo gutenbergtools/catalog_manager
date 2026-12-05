@@ -27,7 +27,7 @@ def _key(kind, payload):
 def enqueue_job(kind, payload, *, idempotency_key=None, requested_by="", max_attempts=3):
     """Insert a job, or return the active job with the same key."""
     idempotency_key = idempotency_key or _key(kind, payload)
-    max_attempts = max(1, min(int(max_attempts), settings.GITPULL_MAX_ATTEMPTS))
+    max_attempts = max(1, min(int(max_attempts), settings.JOBQUEUE_MAX_ATTEMPTS))
     with transaction.atomic():
         try:
             with transaction.atomic():

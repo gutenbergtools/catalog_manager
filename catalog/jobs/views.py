@@ -73,7 +73,7 @@ def jobs(request):
         kind = body.get("kind")
         payload = body.get("payload")
         requested_by = body.get("requested_by", "api")
-        max_attempts = int(body.get("max_attempts", settings.GITPULL_MAX_ATTEMPTS))
+        max_attempts = int(body.get("max_attempts", settings.JOBQUEUE_MAX_ATTEMPTS))
         idempotency_key = body.get("idempotency_key")
         if not isinstance(kind, str) or not kind:
             raise ValueError
