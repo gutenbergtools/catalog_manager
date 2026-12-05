@@ -69,14 +69,14 @@ Keep the schema name in `AUTH_SCHEMA`; it must match the `search_path` in `DATAB
   - `catalog_manager.service` — systemd unit
   - `apache-catalog_manager.conf` — Apache reverse proxy
   - `gitpull_producer.py` — adds a gitpull job over HTTPS
-  - `gitpull_worker.py` — waits for gitpull jobs and runs gitpull
+  - `gitpull_worker.py` — waits for gitpull jobs and runs them on ibiblio
 
 ## Job queue (gitpull)
 
 Catalog Manager stores jobs in Postgres with
 [Procrastinate](https://procrastinate.readthedocs.io/). A producer adds a job
-over HTTPS. A worker on the PGLAF system connects to the same database, waits
-for gitpull jobs, and runs `gitpull.py` on its own host.
+over HTTPS, for example from the PGLAF system. A worker on ibiblio connects to
+the same database, waits for gitpull jobs, and runs them.
 
 The queue is the `procrastinate_jobs` table in the Django schema. `manage.py
 migrate` creates it.
@@ -90,17 +90,17 @@ turns the API off.
 curl -X POST https://catalog.example.org/api/jobs/ \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"kind":"gitpull","payload":{"ebook":12345,"target_root":"/var/lib/pg/gitpull"}}'
+  -d '{"kind":"gitpull","payload":{"ebook":12345}}'
 ```
 
 The API returns the new job:
 
 ```json
-{"id": 17, "kind": "gitpull", "payload": {"ebook": 12345, "target_root": "/var/lib/pg/gitpull"}}
+{"id": 17, "kind": "gitpull", "payload": {"ebook": 12345}}
 ```
 
-`payload` can be any JSON object. The gitpull worker reads `ebook` and
-`target_root` from it. `target_root` is a path on the worker host.
+`payload` can be any JSON object. A gitpull job only needs the ebook number.
+The worker works out where the files go on ibiblio.
 
 `kind` is the name of the job and of its queue. A worker only takes the kinds
 it knows how to run, so a new kind needs its own worker:
@@ -114,15 +114,19 @@ curl -X POST https://catalog.example.org/api/jobs/ \
 
 ### Run a worker
 
-`examples/gitpull_worker.py` is a complete gitpull worker. Copy it to the host
-that has `gitpull.py`, then:
+`examples/gitpull_worker.py` takes the place of the cron job that ran
+`puller.py`. Put it on ibiblio, in the folder that has `gitpull.py`, then:
 
 ```bash
 pip install procrastinate
 export JOBQUEUE_DATABASE_URL="postgresql://user:password@127.0.0.1:5432/gutenberg"
-export GITPULL_COMMAND="python3 /path/to/gitpull.py"
 python gitpull_worker.py
 ```
+
+It uses the same `PUBLIC`, `PRIVATE` and `UPSTREAM_REPO_DIR` variables as
+`puller.py`. For each job it pulls the ebook into `$PUBLIC/files/<ebook number>`,
+creating that folder if it is missing. It then creates the trigger file in
+`$PRIVATE/logs/dopush` that starts the catalog update.
 
 The worker runs one job at a time. A job that fails is tried once more, then
 marked `failed`. If the worker is killed while a job runs, the job goes back in
@@ -141,7 +145,7 @@ Run the worker under systemd so it starts on boot and restarts after a crash.
 ```bash
 export JOBQUEUE_API_URL="https://catalog.example.org"
 export JOBQUEUE_API_TOKEN="<token>"
-python gitpull_producer.py --ebook 12345 --target-root /var/lib/pg/gitpull
+python gitpull_producer.py --ebook 12345
 ```
 
 ### Look at the jobs

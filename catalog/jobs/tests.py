@@ -7,7 +7,7 @@ TOKEN = "test-token"
 
 
 def gitpull():
-    return {"kind": "gitpull", "payload": {"ebook": 123, "target_root": "/tmp/pg"}}
+    return {"kind": "gitpull", "payload": {"ebook": 123}}
 
 
 @override_settings(JOBQUEUE_API_TOKEN=TOKEN)
@@ -24,13 +24,10 @@ class JobApiTests(TestCase):
         response = self.post(gitpull())
 
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(
-            response.json(),
-            {"id": 7, "kind": "gitpull", "payload": {"ebook": 123, "target_root": "/tmp/pg"}},
-        )
+        self.assertEqual(response.json(), {"id": 7, "kind": "gitpull", "payload": {"ebook": 123}})
         # The kind is both the task name and its queue.
         app.configure_task.assert_called_once_with("gitpull", queue="gitpull")
-        app.configure_task.return_value.defer.assert_called_once_with(ebook=123, target_root="/tmp/pg")
+        app.configure_task.return_value.defer.assert_called_once_with(ebook=123)
 
     @mock.patch("catalog.jobs.views.app")
     def test_payload_can_be_empty(self, app):

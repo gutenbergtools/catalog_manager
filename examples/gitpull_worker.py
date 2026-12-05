@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """gitpull worker for the Catalog Manager job queue.
 
-Run this on the system that has gitpull.py and the checkout directories.
-It connects to Postgres, waits for gitpull jobs, and runs them one at a time.
+Run this on ibiblio, in the folder that has gitpull.py. It takes the place of
+the cron job that ran puller.py: it waits for gitpull jobs and runs them one
+at a time.
 
     pip install procrastinate
     export JOBQUEUE_DATABASE_URL="postgresql://user:password@127.0.0.1:5432/gutenberg"
-    export GITPULL_COMMAND="python3 /path/to/gitpull.py"
     python gitpull_worker.py
+
+PUBLIC, PRIVATE and UPSTREAM_REPO_DIR mean what they mean in puller.py.
 
 The queue tables live in the same schema as Catalog Manager's own tables. Set
 DB_SCHEMA too if Catalog Manager does not use the default, "django".
@@ -15,10 +17,10 @@ DB_SCHEMA too if Catalog Manager does not use the default, "django".
 
 import logging
 import os
-import shlex
-import subprocess
+from pathlib import Path
 
 import procrastinate
+from gitpull import update_folder
 
 # Log each job as it starts and ends.
 logging.basicConfig(level=logging.INFO)
@@ -33,13 +35,24 @@ app = procrastinate.App(
     )
 )
 
+PUBLIC = os.getenv("PUBLIC") or ""
+PRIVATE = os.getenv("PRIVATE") or ""
+UPSTREAM_REPO_DIR = os.getenv("UPSTREAM_REPO_DIR") or "https://github.com/gutenbergbooks/"
+
 
 # retry=1: a job that fails is tried one more time, then marked failed.
 @app.task(name="gitpull", queue="gitpull", retry=1)
-def gitpull(ebook, target_root):
-    """Run gitpull.py for one ebook."""
-    command = shlex.split(os.environ.get("GITPULL_COMMAND", "python3 gitpull.py"))
-    subprocess.run(command + [str(ebook), target_root], check=True)
+def gitpull(ebook):
+    """Pull the latest files for one ebook, then ask for a catalog update."""
+    origin = f"{UPSTREAM_REPO_DIR}{ebook}.git/"
+    target = os.path.join(PUBLIC, "files", str(ebook))
+    os.makedirs(target, exist_ok=True)
+    if not update_folder(origin, target):
+        raise RuntimeError(f"gitpull failed for ebook {ebook}")
+
+    # The dopush stage indexes the ebook when it finds this file. puller.py
+    # moved a trigger file there. Here the job itself is the trigger.
+    Path(os.path.join(PRIVATE, "logs", "dopush", f"{ebook}.zip.trig")).touch()
 
 
 # A worker that is killed outright leaves its job "doing". This puts such jobs
