@@ -69,7 +69,6 @@ Keep the schema name in `AUTH_SCHEMA`; it must match the `search_path` in `DATAB
   - `catalog_manager.service` — systemd unit
   - `apache-catalog_manager.conf` — Apache reverse proxy
   - `gitpull_producer.py` — adds a gitpull job over HTTPS
-  - `gitpull_post_receive.sh` — Git hook that adds a job on each push to a book's `main` branch
   - `gitpull_worker.py` — waits for gitpull jobs and runs them on ibiblio
 
 ## Job queue (gitpull)
@@ -170,16 +169,6 @@ file, it sends the name of the user who owns that file as `notify` instead.
 When a job has addresses in `notify`, the worker emails them with the result
 after the job's last attempt. Set `EMAIL_FROM` on ibiblio to choose the
 address those emails come from.
-
-### Call the producer from a git hook
-
-`examples/gitpull_post_receive.sh` is a Git `post-receive` hook. Installed on
-the Git server, it adds a job for a book each time its `main` branch changes.
-A push then updates the files on ibiblio without anyone adding a job by hand.
-
-The hook carries only the ebook number. If the Git server can also read the
-Workflow's `PUSHDIR` folder, a new book gets its metadata this way too.
-Otherwise the Workflow still has to add the job for a new book.
 
 ### Look at the jobs
 
