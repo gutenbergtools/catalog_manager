@@ -92,7 +92,6 @@ class JobApiTests(TestCase):
         self.assertEqual(job["id"], job_id)
         self.assertEqual(job["state"], "running")
         self.assertEqual(job["attempt"], 1)
-        self.assertTrue(job["claim_token"])
         self.assertEqual(Job.objects.get(pk=job_id).worker, "host-1")
 
     def test_claim_empty(self):
@@ -102,41 +101,37 @@ class JobApiTests(TestCase):
 
     def test_complete(self):
         job_id = self.post("/api/jobs/", {"ebook": 123, "target_root": "/tmp/pg"}).json()["id"]
-        token = self.post("/api/jobs/claim/", {"worker": "host-1"}).json()["job"]["claim_token"]
-        response = self.post(
-            "/api/jobs/%s/complete/" % job_id,
-            {"claim_token": token, "result": "pulled"},
-        )
+        self.post("/api/jobs/claim/", {"worker": "host-1"})
+        response = self.post("/api/jobs/%s/complete/" % job_id, {"result": "pulled"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["state"], "succeeded")
 
-        repeat = self.post("/api/jobs/%s/complete/" % job_id, {"claim_token": token})
+        repeat = self.post("/api/jobs/%s/complete/" % job_id)
         self.assertEqual(repeat.status_code, 200)
         self.assertEqual(repeat.json()["state"], "succeeded")
 
-    def test_complete_rejects_wrong_token(self):
+    def test_complete_rejects_queued_job(self):
         job_id = self.post("/api/jobs/", {"ebook": 123, "target_root": "/tmp/pg"}).json()["id"]
-        self.post("/api/jobs/claim/", {"worker": "host-1"})
-        response = self.post("/api/jobs/%s/complete/" % job_id, {"claim_token": "wrong"})
+        response = self.post("/api/jobs/%s/complete/" % job_id)
         self.assertEqual(response.status_code, 409)
 
     def test_fail_requeues_then_fails(self):
         job_id = self.post("/api/jobs/", {"ebook": 123, "target_root": "/tmp/pg", "max_attempts": 2}).json()["id"]
-        token = self.post("/api/jobs/claim/", {"worker": "host-1"}).json()["job"]["claim_token"]
-        response = self.post("/api/jobs/%s/fail/" % job_id, {"claim_token": token, "error": "boom"})
+        self.post("/api/jobs/claim/", {"worker": "host-1"})
+        response = self.post("/api/jobs/%s/fail/" % job_id, {"error": "boom"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["state"], "queued")
 
-        token = self.post("/api/jobs/claim/", {"worker": "host-1"}).json()["job"]["claim_token"]
-        response = self.post("/api/jobs/%s/fail/" % job_id, {"claim_token": token, "error": "boom"})
+        self.post("/api/jobs/claim/", {"worker": "host-1"})
+        response = self.post("/api/jobs/%s/fail/" % job_id, {"error": "boom"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["state"], "failed")
 
-    def test_fail_rejects_wrong_token(self):
+    def test_fail_rejects_queued_job(self):
         job_id = self.post("/api/jobs/", {"ebook": 123, "target_root": "/tmp/pg"}).json()["id"]
-        self.post("/api/jobs/claim/", {"worker": "host-1"})
-        response = self.post("/api/jobs/%s/fail/" % job_id, {"claim_token": "wrong"})
-        self.assertEqual(response.status_code, 409)
+        response = self.post("/api/jobs/%s/fail/" % job_id, {"error": "boom"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["state"], "queued")
 
     def test_claim_does_not_reclaim_before_lease(self):
         self.post("/api/jobs/", {"ebook": 123, "target_root": "/tmp/pg"})
@@ -148,14 +143,14 @@ class JobApiTests(TestCase):
     @override_settings(JOBQUEUE_LEASE_SECONDS=3600)
     def test_claim_reclaims_stale_running_job(self):
         job_id = self.post("/api/jobs/", {"ebook": 123, "target_root": "/tmp/pg"}).json()["id"]
-        first = self.post("/api/jobs/claim/", {"worker": "host-1"}).json()["job"]
+        self.post("/api/jobs/claim/", {"worker": "host-1"})
         Job.objects.filter(pk=job_id).update(started_at=timezone.now() - timedelta(seconds=7200))
 
         response = self.post("/api/jobs/claim/", {"worker": "host-2"})
         job = response.json()["job"]
         self.assertEqual(job["id"], job_id)
         self.assertEqual(job["attempt"], 2)
-        self.assertNotEqual(job["claim_token"], first["claim_token"])
+        self.assertEqual(job["worker"], "host-2")
 
 
 class EnqueueTests(TestCase):

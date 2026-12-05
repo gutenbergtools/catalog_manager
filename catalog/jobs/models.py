@@ -27,9 +27,6 @@ class Job(models.Model):
     attempt = models.PositiveSmallIntegerField(default=0)
     max_attempts = models.PositiveSmallIntegerField(default=3)
 
-    #: Token given to the worker that claimed the job. A report must send it
-    #: back, so a stale worker cannot finish a job that was reclaimed.
-    claim_token = models.CharField(max_length=64, blank=True)
     #: Host/worker that most recently claimed the job.
     worker = models.CharField(max_length=255, blank=True)
     #: Actor (email or command name) that asked for the job.

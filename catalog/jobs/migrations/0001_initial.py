@@ -31,7 +31,6 @@ class Migration(migrations.Migration):
                 ),
                 ("attempt", models.PositiveSmallIntegerField(default=0)),
                 ("max_attempts", models.PositiveSmallIntegerField(default=3)),
-                ("claim_token", models.CharField(blank=True, max_length=64)),
                 ("worker", models.CharField(blank=True, max_length=255)),
                 ("requested_by", models.CharField(blank=True, max_length=150)),
                 ("last_error", models.TextField(blank=True)),

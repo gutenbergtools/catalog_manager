@@ -69,14 +69,13 @@ def main():
             time.sleep(args.sleep)
             continue
 
-        token = job["claim_token"]
         try:
             output = run_gitpull(args.command, job["ebook"], job["target_root"])
         except Exception as exc:
-            report(base, args.token, job["id"], "fail", {"claim_token": token, "error": str(exc)})
+            report(base, args.token, job["id"], "fail", {"error": str(exc)})
             print("Job %s failed: %s" % (job["id"], exc))
         else:
-            report(base, args.token, job["id"], "complete", {"claim_token": token, "result": output})
+            report(base, args.token, job["id"], "complete", {"result": output})
             print("Job %s completed." % job["id"])
 
         if args.once:

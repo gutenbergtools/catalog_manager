@@ -110,7 +110,7 @@ curl -X POST https://catalog.example.org/api/jobs/claim/ \
   -d '{"worker": "pglaf-host-1"}'
 ```
 
-It returns the next queued job and a `claim_token`, or `{"job": null}`.
+It returns the next queued job, or `{"job": null}`.
 
 ### Report the result
 
@@ -118,14 +118,13 @@ It returns the next queued job and a `claim_token`, or `{"job": null}`.
 curl -X POST https://catalog.example.org/api/jobs/17/complete/ \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"claim_token": "<token>", "result": "pulled 12345"}'
+  -d '{"result": "pulled 12345"}'
 ```
 
 Use `/fail/` instead of `/complete/` and send `error` instead of `result`.
 
 A claimed job is leased for `JOBQUEUE_LEASE_SECONDS`. If the worker does not
-report in time, another worker can claim it. The old worker's report is rejected
-because the claim token changes.
+report in time, it can be claimed again.
 
 ### Read jobs
 

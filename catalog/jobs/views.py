@@ -57,6 +57,7 @@ def _job(job):
         "target_root": job.payload.get("target_root"),
         "attempt": job.attempt,
         "max_attempts": job.max_attempts,
+        "worker": job.worker,
         "last_error": job.last_error,
     }
     return data
@@ -119,15 +120,12 @@ def job_action(request, action, pk=None):
         job = claim_job(body.get("worker", ""))
         if job is None:
             return JsonResponse({"job": None})
-        return JsonResponse({"job": {**_job(job), "claim_token": job.claim_token}})
+        return JsonResponse({"job": _job(job)})
 
-    token = body.get("claim_token")
-    if not isinstance(token, str) or not token:
-        return _error("claim_token is required.", 400)
     if action == "complete":
-        job = complete_job(pk, token, str(body.get("result", "")))
+        job = complete_job(pk, str(body.get("result", "")))
     else:
-        job = fail_job(pk, token, str(body.get("error", "")))
+        job = fail_job(pk, str(body.get("error", "")))
     if job is None:
-        return _error("Job is not running for this claim.", 409)
+        return _error("Job is not running.", 409)
     return JsonResponse(_job(job))

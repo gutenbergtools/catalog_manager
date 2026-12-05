@@ -2,13 +2,11 @@
 
 The API is the queue. A producer adds a job. A worker on another system claims
 it, runs gitpull on its own host, and reports the result. Every transition is
-a conditional UPDATE. The claim token stops a stale worker from finishing a job
-that was reclaimed.
+a conditional UPDATE. A running job older than the lease can be claimed again.
 """
 
 import hashlib
 import os
-import uuid
 from datetime import timedelta
 
 from django.conf import settings
@@ -84,7 +82,6 @@ def claim_job(worker=""):
         job.state = Job.State.RUNNING
         job.attempt += 1
         job.worker = str(worker or "")[:255]
-        job.claim_token = uuid.uuid4().hex
         job.started_at = now
         job.finished_at = None
         job.last_error = ""
@@ -92,7 +89,7 @@ def claim_job(worker=""):
         return job
 
 
-def complete_job(job_id, token, result=""):
+def complete_job(job_id, result=""):
     """Mark a claimed job succeeded. Safe to repeat after success."""
     job = Job.objects.filter(pk=job_id).first()
     if job is None:
@@ -100,18 +97,17 @@ def complete_job(job_id, token, result=""):
     if job.state == Job.State.SUCCEEDED:
         return job
     now = timezone.now()
-    updated = Job.objects.filter(pk=job_id, state=Job.State.RUNNING, claim_token=token).update(
+    updated = Job.objects.filter(pk=job_id, state=Job.State.RUNNING).update(
         state=Job.State.SUCCEEDED,
         result=(result or "")[:8000],
         last_error="",
         finished_at=now,
         updated_at=now,
-        claim_token="",
     )
     return Job.objects.get(pk=job_id) if updated else None
 
 
-def fail_job(job_id, token, error=""):
+def fail_job(job_id, error=""):
     """Return a claimed job to the queue, or fail it when attempts run out."""
     with transaction.atomic():
         job = Job.objects.select_for_update().filter(pk=job_id).first()
@@ -119,8 +115,6 @@ def fail_job(job_id, token, error=""):
             return None
         if job.state != Job.State.RUNNING:
             return job
-        if job.claim_token != token:
-            return None
         job.last_error = str(error)[:8000]
         if job.attempt >= job.max_attempts:
             job.state = Job.State.FAILED
@@ -128,6 +122,5 @@ def fail_job(job_id, token, error=""):
         else:
             job.state = Job.State.QUEUED
             job.finished_at = None
-        job.claim_token = ""
         job.save()
         return job
