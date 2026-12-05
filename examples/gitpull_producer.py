@@ -11,10 +11,11 @@ each ebook to pull.
 The job carries only the ebook number. The worker works out where the files
 go on ibiblio.
 
-If the Workflow has written <ebook number>.json or <ebook number>.txt for this
-ebook in PUSHDIR, the folder the Workflow writes to, two more things go in the
-job: the contents of the JSON file, which a new book needs, and the name of
-the user who owns that file, who gets an email with the result.
+If the Workflow has written <ebook number>.json for this ebook in PUSHDIR, the
+folder the Workflow writes to, the job also carries the contents of that file
+as metadata, which a new book needs, and the email addresses in its NOTIFY
+field, who get an email with the result. If there is only a <ebook number>.txt
+file, the job instead names the user who owns it.
 """
 
 import argparse
@@ -74,8 +75,14 @@ def main():
                 payload["metadata"] = json.loads(trigger.read_text(encoding="utf-8"))
             except ValueError:
                 sys.exit(f"{trigger} is not valid JSON.")
-        if pwd is not None:
-            # dopull.py emailed the user who owns the trigger file.
+            # Whoever submitted the book listed the addresses to email.
+            notify = payload["metadata"].get("DATA", {}).get("NOTIFY") or []
+            if isinstance(notify, str):
+                notify = [address.strip() for address in notify.split(",")]
+            if notify:
+                payload["notify"] = notify
+        if pwd is not None and "notify" not in payload:
+            # An update has no metadata. dopull.py emailed the user who owns the trigger file.
             payload["notify"] = pwd.getpwuid(trigger.stat().st_uid).pw_name
 
     try:

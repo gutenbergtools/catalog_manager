@@ -163,12 +163,12 @@ python gitpull_producer.py --ebook 12345
 
 The producer also looks in `PUSHDIR`, which is `/home/push` unless you set it,
 for the Workflow's trigger file for the ebook. If `<ebook number>.json` is
-there, it sends the contents as `metadata`. If that file or
-`<ebook number>.txt` is there, it also sends the name of the user who owns the
-file as `notify`.
+there, it sends the contents as `metadata`. It also sends the addresses in the
+file's `NOTIFY` field as `notify`. If there is only a `<ebook number>.txt`
+file, it sends the name of the user who owns that file as `notify` instead.
 
-When a job names someone in `notify`, the worker emails that person with the
-result after the job's last attempt. Set `EMAIL_FROM` on ibiblio to choose the
+When a job has addresses in `notify`, the worker emails them with the result
+after the job's last attempt. Set `EMAIL_FROM` on ibiblio to choose the
 address those emails come from.
 
 ### Call the producer from a git hook
