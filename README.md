@@ -64,22 +64,22 @@ Keep the schema name in `AUTH_SCHEMA`; it must match the `search_path` in `DATAB
 - `catalog/ops/attributes.py` — MARC 21 attribute fields.
 - `catalog/ops/entities.py` — subjects, categories, languages and LoC classes.
 - `catalog/changelog.py` — builds the SQL recorded for each applied edit.
-- `catalog/jobs/` — the job table and the job queue API.
-- `examples/` — deployment and worker examples:
+- `catalog/jobs/` — the job queue API.
+- `examples/` — deployment and job queue examples:
   - `catalog_manager.service` — systemd unit
   - `apache-catalog_manager.conf` — Apache reverse proxy
-  - `gitpull_example.py` — queue worker that claims jobs and runs gitpull
+  - `gitpull_producer.py` — adds a gitpull job over HTTPS
+  - `gitpull_worker.py` — waits for gitpull jobs and runs gitpull
 
 ## Job queue (gitpull)
 
-Catalog Manager stores jobs in Postgres and exposes an API. The queue is the
-`jobs_job` table in the Django schema.
+Catalog Manager stores jobs in Postgres with
+[Procrastinate](https://procrastinate.readthedocs.io/). A producer adds a job
+over HTTPS. A worker on the PGLAF system connects to the same database, waits
+for gitpull jobs, and runs `gitpull.py` on its own host.
 
-### Setup
-
-```bash
-.venv/bin/python manage.py migrate
-```
+The queue is the `procrastinate_jobs` table in the Django schema. `manage.py
+migrate` creates it.
 
 ### Add a job
 
@@ -90,11 +90,20 @@ turns the API off.
 curl -X POST https://catalog.example.org/api/jobs/ \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"kind":"gitpull","payload":{"ebook":12345,"target_root":"/var/lib/pg/gitpull"},"requested_by":"dopull"}'
+  -d '{"kind":"gitpull","payload":{"ebook":12345,"target_root":"/var/lib/pg/gitpull"}}'
 ```
 
-`payload` is stored as JSONB and can be any JSON object. The gitpull example
-uses `ebook` and `target_root`. Another job can use different fields:
+The API returns the new job:
+
+```json
+{"id": 17, "kind": "gitpull", "payload": {"ebook": 12345, "target_root": "/var/lib/pg/gitpull"}}
+```
+
+`payload` can be any JSON object. The gitpull worker reads `ebook` and
+`target_root` from it. `target_root` is a path on the worker host.
+
+`kind` is the name of the job and of its queue. A worker only takes the kinds
+it knows how to run, so a new kind needs its own worker:
 
 ```bash
 curl -X POST https://catalog.example.org/api/jobs/ \
@@ -103,59 +112,47 @@ curl -X POST https://catalog.example.org/api/jobs/ \
   -d '{"kind":"metadata","payload":{"book":123}}'
 ```
 
-`idempotency_key` is optional. If omitted, it is derived from `kind` and
-`payload`.
+### Run a worker
 
-`target_root` is a path on the worker host. The gitpull worker reads it from
-the payload.
-
-A new job returns `201`. A job that is already queued or running returns `200`
-with the same job.
-
-### Pull a job
+`examples/gitpull_worker.py` is a complete gitpull worker. Copy it to the host
+that has `gitpull.py`, then:
 
 ```bash
-curl -X POST https://catalog.example.org/api/jobs/claim/ \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{"worker": "pglaf-host-1", "kind": "gitpull"}'
+pip install procrastinate
+export JOBQUEUE_DATABASE_URL="postgresql://user:password@127.0.0.1:5432/gutenberg"
+export GITPULL_COMMAND="python3 /path/to/gitpull.py"
+python gitpull_worker.py
 ```
 
-It returns the next queued job, or `{"job": null}`. A worker can send `kind`
-to pull only jobs it handles.
+The worker runs one job at a time. A job that fails is tried once more, then
+marked `failed`. If the worker stops in the middle of a job, the job runs again.
 
-### Report the result
+The worker signs in with its own database role. That role needs to read and
+write the job tables in the Django schema. If Catalog Manager does not use the
+default `django` schema, set the same `DB_SCHEMA` for the worker.
+
+Run the worker under systemd so it starts on boot and restarts after a crash.
+
+### Add a job without curl
+
+`examples/gitpull_producer.py` makes the same request as the curl call above:
 
 ```bash
-curl -X POST https://catalog.example.org/api/jobs/17/complete/ \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{"result": "pulled 12345"}'
+export JOBQUEUE_API_URL="https://catalog.example.org"
+export JOBQUEUE_API_TOKEN="<token>"
+python gitpull_producer.py --ebook 12345 --target-root /var/lib/pg/gitpull
 ```
 
-Use `/fail/` instead of `/complete/` and send `error` instead of `result`.
+### Look at the jobs
 
-A claimed job is leased for `JOBQUEUE_LEASE_SECONDS`. If the worker does not
-report in time, it can be claimed again.
+Query the table:
 
-### Read jobs
-
-```bash
-curl -H "Authorization: Bearer <token>" \
-  https://catalog.example.org/api/jobs/?id=17
+```sql
+SELECT id, status, attempts, args FROM django.procrastinate_jobs ORDER BY id DESC LIMIT 20;
 ```
 
-`GET /api/jobs/` also accepts `state` and `limit`. The Django admin has a
-read-only Job queue page.
-
-### Behavior
-
-- One active job is allowed per kind and idempotency key.
-- Claim, complete, and fail are conditional updates.
-- A failed job returns to `queued` at the back of the queue until `max_attempts` is reached. The default is 2.
-
-`examples/gitpull_example.py` shows both sides. Use `--enqueue` to add a job.
-Use `--drain` to process all ready jobs and exit.
+A job is `todo` while it waits, `doing` while it runs, then `succeeded` or
+`failed`. The Django admin also has a read-only job list.
 
 ## Tests
 

@@ -19,9 +19,6 @@ urlpatterns = [
     path("author/<int:pk>/", views.author_detail, name="author"),
     path("change/propose/", views.change_propose, name="change_propose"),
     path("api/jobs/", job_views.jobs, name="jobs"),
-    path("api/jobs/claim/", job_views.job_action, {"action": "claim"}, name="jobs_claim"),
-    path("api/jobs/<int:pk>/complete/", job_views.job_action, {"action": "complete"}, name="jobs_complete"),
-    path("api/jobs/<int:pk>/fail/", job_views.job_action, {"action": "fail"}, name="jobs_fail"),
     path(
         "password/",
         auth.PasswordChangeView.as_view(

@@ -112,11 +112,8 @@ AUTH_SCHEMA = "django"
 # ---------------------------------------------------------------------------
 # Job queue
 # ---------------------------------------------------------------------------
-# Shared token for the /api/jobs/ endpoints. Empty disables the API.
+# Shared token for the job queue API. Empty disables the API.
 # JOBQUEUE_API_TOKEN = "replace-with-a-long-random-secret"
-# JOBQUEUE_MAX_ATTEMPTS = 2
-# How long a claimed job is leased before another worker may claim it.
-# JOBQUEUE_LEASE_SECONDS = 3600
 
 # ---------------------------------------------------------------------------
 # Email

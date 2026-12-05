@@ -16,6 +16,10 @@ DATABASES = {
     }
 }
 
+# Procrastinate's tables are Postgres-only and the job queue tests do not
+# touch the database, so its migrations are skipped here.
+MIGRATION_MODULES = {"catalog": None, "procrastinate": None}
+
 # New passwords are quick to hash in tests; fixture hashes still verify.
 PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.MD5PasswordHasher",
