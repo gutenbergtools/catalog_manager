@@ -65,8 +65,10 @@ Keep the schema name in `AUTH_SCHEMA`; it must match the `search_path` in `DATAB
 - `catalog/ops/entities.py` — subjects, categories, languages and LoC classes.
 - `catalog/changelog.py` — builds the SQL recorded for each applied edit.
 - `catalog/jobs/` — the job table and the job queue API.
-- `examples/gitpull_example.py` — an example worker that claims jobs from the
-  API and runs gitpull on its own host.
+- `examples/` — deployment and worker examples:
+  - `catalog_manager.service` — systemd unit
+  - `apache-catalog_manager.conf` — Apache reverse proxy
+  - `gitpull_example.py` — queue worker that claims jobs and runs gitpull
 
 ## Job queue (gitpull)
 
@@ -182,8 +184,8 @@ database and a running Postgres are not needed.
 
    With `DEBUG = False`, the app refuses to start on the built-in development key. Secure cookies are on by default; `SECURE_COOKIES = True` pins them. Enable `SSL_REDIRECT = True` only after the proxy sends `X-Forwarded-Proto`, or HTTPS requests will loop.
 
-5. **Run the service.** The included `catalog_manager.service` is a starting point: it expects the app in `/var/lib/catalog_manager`, a configured `catalog/settings/local_settings.py`, and gunicorn on `127.0.0.1:8000`. Adjust `User`, paths and workers for the host.
+5. **Run the service.** `examples/catalog_manager.service` is a starting point: it expects the app in `/var/lib/catalog_manager`, a configured `catalog/settings/local_settings.py`, and gunicorn on `127.0.0.1:8000`. Adjust `User`, paths and workers for the host.
 
-6. **Put it behind a reverse proxy.** The proxy should terminate TLS, preserve the public `Host`, and send `X-Forwarded-Proto`, `X-Real-IP` and `X-Forwarded-For`. Set `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` to the public names, and keep `CATALOG_TRUSTED_PROXIES` limited to the proxy addresses that may supply `X-Real-IP`.
+6. **Put it behind a reverse proxy.** `examples/apache-catalog_manager.conf` is an Apache example. The proxy should terminate TLS, preserve the public `Host`, and send `X-Forwarded-Proto`, `X-Real-IP` and `X-Forwarded-For`. Set `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` to the public names, and keep `CATALOG_TRUSTED_PROXIES` limited to the proxy addresses that may supply `X-Real-IP`.
 
 7. **Email.** Configure the `EMAIL_*` settings so password-set links go out. Without email, the admin still gets each link to send by hand. Links are single-use and expire after `RESET_TIMEOUT` seconds (two hours by default).
