@@ -152,7 +152,7 @@ read-only Job queue page.
 
 - One active job is allowed per kind and idempotency key.
 - Claim, complete, and fail are conditional updates.
-- A failed job returns to `queued` until `max_attempts` is reached.
+- A failed job returns to `queued` at the back of the queue until `max_attempts` is reached.
 
 `examples/gitpull_example.py` shows both sides. Use `--enqueue` to add a job.
 Run it without that flag to claim a job and run gitpull.

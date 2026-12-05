@@ -60,7 +60,7 @@ def claim_job(worker="", kind=None):
         )
         if kind:
             jobs = jobs.filter(kind=kind)
-        job = jobs.order_by("created_at", "id").first()
+        job = jobs.order_by("updated_at", "id").first()
         if job is None:
             return None
         job.state = Job.State.RUNNING

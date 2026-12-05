@@ -158,6 +158,17 @@ class JobApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["state"], "queued")
 
+    def test_failed_job_goes_to_back_of_queue(self):
+        first_id = self.post("/api/jobs/", gitpull(ebook=1)).json()["id"]
+        second_id = self.post("/api/jobs/", gitpull(ebook=2)).json()["id"]
+
+        claimed = self.post("/api/jobs/claim/", {"worker": "host-1"}).json()["job"]
+        self.assertEqual(claimed["id"], first_id)
+        self.post("/api/jobs/%s/fail/" % first_id, {"error": "boom"})
+
+        next_job = self.post("/api/jobs/claim/", {"worker": "host-1"}).json()["job"]
+        self.assertEqual(next_job["id"], second_id)
+
     def test_claim_does_not_reclaim_before_lease(self):
         self.post("/api/jobs/", gitpull())
         first = self.post("/api/jobs/claim/", {"worker": "host-1"}).json()["job"]
