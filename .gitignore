@@ -1,5 +1,4 @@
 .venv/
-.env
 *.sqlite3
 __pycache__/
 staticfiles/
@@ -7,3 +6,5 @@ cache/
 logs/
 apply.log
 catalog/settings/local_settings.py
+.pgdata/
+var/

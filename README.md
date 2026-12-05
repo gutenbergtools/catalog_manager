@@ -13,36 +13,34 @@ The app keeps Django's auth/session/admin tables in the same Postgres server as 
 
 ## Configuration
 
-There are two configuration layers:
-
-1. **Environment variables** (recommended for secrets and hosts). Start from `.env.example`; `catalog/settings/common.py` reads these variables.
-2. **`catalog/settings/local_settings.py`** (optional, gitignored). Copy `catalog/settings/local_settings.example.py` and replace its example hosts, database values and secret key. The example has the production-essential security settings active and keeps advanced extras commented. It is loaded after `common.py`, so it overrides those defaults.
+Copy `catalog/settings/local_settings.example.py` to `catalog/settings/local_settings.py` (gitignored) and edit it. It is loaded after `common.py`, so every value there overrides the defaults.
 
 The example file documents every security setting and links to the matching Django documentation page. The most important deployment settings are:
 
-| Setting | Environment variable | What it does |
-| --- | --- | --- |
-| `SECRET_KEY` | `SECRET_KEY` | Signing key; required when `DEBUG` is off. |
-| `DEBUG` | `DEBUG` | Must be `0` in production. |
-| `ALLOWED_HOSTS` | `ALLOWED_HOSTS` | Host names Django may serve. |
-| `CSRF_TRUSTED_ORIGINS` | `CSRF_TRUSTED_ORIGINS` | HTTPS origins trusted for forms. |
-| `DATABASES` | `PGHOST` / `PGPORT` / `PGDATABASE` / `PGUSER` / `PGPASSWORD` | Catalog and auth database. |
-| `AUTH_SCHEMA` | `DB_SCHEMA` | Schema for Django's own tables (default `django`). |
-| `DEFAULT_FROM_EMAIL` | – | Sender for password-set links. |
+| Setting | What it does |
+| --- | --- |
+| `SECRET_KEY` | Signing key; required when `DEBUG` is off. |
+| `DEBUG` | Must be `False` in production. |
+| `ALLOWED_HOSTS` | Host names Django may serve. |
+| `CSRF_TRUSTED_ORIGINS` | HTTPS origins trusted for forms. |
+| `DATABASES` | Catalog and auth database. |
+| `AUTH_SCHEMA` | Schema for Django's own tables (default `django`). |
+| `DEFAULT_FROM_EMAIL` | Sender for password-set links. |
+| `JOBQUEUE_API_TOKEN` | Shared token for the job queue API; empty disables it. |
 
-See `.env.example` for all environment variables, and `catalog/settings/local_settings.example.py` for the on-disk equivalents, dummy database values, and documentation links.
+See `catalog/settings/local_settings.example.py` for the full list, dummy database values, and documentation links.
 
 ## Install and first run
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt   # or requirements.lock
-cp .env.example .env                        # edit it; never commit it
-set -a; . ./.env; set +a                    # load it for the commands below
+cp catalog/settings/local_settings.example.py catalog/settings/local_settings.py
+# edit local_settings.py; set DEBUG = True for local development
 .venv/bin/python manage.py migrate
 .venv/bin/python manage.py createsuperuser
 .venv/bin/python manage.py collectstatic --noinput
-DEBUG=1 .venv/bin/python manage.py runserver 127.0.0.1:8000
+.venv/bin/python manage.py runserver 127.0.0.1:8000
 ```
 
 `migrate` creates Django's tables and the `cataloguer` gate group, and adds existing superusers to it. Every new superuser joins the group on save, so `createsuperuser` needs no extra step. Add each other cataloger to that group through the Django admin; new accounts are created without a password and receive a one-time emailed link to choose their own. An admin action re-sends the link later. If email is not configured, the admin gets the link to pass along by hand.
@@ -53,7 +51,7 @@ Django creates the auth schema automatically on first connect when the database 
 CREATE SCHEMA IF NOT EXISTS django;
 ```
 
-Keep the schema name in `DB_SCHEMA` / `AUTH_SCHEMA`; it must match the `search_path` in `DATABASES`.
+Keep the schema name in `AUTH_SCHEMA`; it must match the `search_path` in `DATABASES`.
 
 ## Code layout
 
@@ -66,6 +64,85 @@ Keep the schema name in `DB_SCHEMA` / `AUTH_SCHEMA`; it must match the `search_p
 - `catalog/ops/attributes.py` — MARC 21 attribute fields.
 - `catalog/ops/entities.py` — subjects, categories, languages and LoC classes.
 - `catalog/changelog.py` — builds the SQL recorded for each applied edit.
+- `catalog/jobs/` — the job table and the job queue API.
+- `examples/gitpull_example.py` — an example worker that claims jobs from the
+  API and runs gitpull on its own host.
+
+## Job queue (gitpull)
+
+Catalog Manager stores jobs in Postgres and exposes an API. A worker on the
+PGLAF system pulls a job, runs `gitpull.py` on its own host, and reports the
+result. Catalog Manager never runs gitpull.
+
+The queue is the `jobs_job` table in the Django schema.
+
+### Setup
+
+```bash
+.venv/bin/python manage.py migrate
+```
+
+### Add a job
+
+Set `JOBQUEUE_API_TOKEN` in `catalog/settings/local_settings.py`. An empty token
+turns the API off.
+
+```bash
+curl -X POST https://catalog.example.org/api/jobs/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"ebook": 12345, "target_root": "/var/lib/pg/gitpull", "requested_by": "dopull"}'
+```
+
+`target_root` is a path on the worker host. The default is `GITPULL_TARGET_ROOT`.
+
+A new job returns `201`. A job that is already queued or running returns `200`
+with the same job.
+
+### Pull a job
+
+```bash
+curl -X POST https://catalog.example.org/api/jobs/claim/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"worker": "pglaf-host-1"}'
+```
+
+It returns the next queued job and a `claim_token`, or `{"job": null}`.
+
+### Report the result
+
+```bash
+curl -X POST https://catalog.example.org/api/jobs/17/complete/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"claim_token": "<token>", "result": "pulled 12345"}'
+```
+
+Use `/fail/` instead of `/complete/` and send `error` instead of `result`.
+
+A claimed job is leased for `JOBQUEUE_LEASE_SECONDS`. If the worker does not
+report in time, another worker can claim it. The old worker's report is rejected
+because the claim token changes.
+
+### Read jobs
+
+```bash
+curl -H "Authorization: Bearer <token>" \
+  https://catalog.example.org/api/jobs/?id=17
+```
+
+`GET /api/jobs/` also accepts `state` and `limit`. The Django admin has a
+read-only Job queue page.
+
+### Behavior
+
+- One active job is allowed per ebook and target.
+- Claim, complete, and fail are conditional updates.
+- A failed job returns to `queued` until `max_attempts` is reached.
+
+`examples/gitpull_example.py` shows a worker that uses this API and runs
+gitpull.
 
 ## Tests
 
@@ -73,7 +150,10 @@ Keep the schema name in `DB_SCHEMA` / `AUTH_SCHEMA`; it must match the `search_p
 .venv/bin/python manage.py test
 ```
 
-The test command defaults to `catalog.settings.test`: Django's auth tables use in-memory SQLite, email is captured in memory, and a fixture (`catalog/fixtures/cataloger.json`) supplies a cataloger account. The catalog database and a running Postgres are not needed.
+The Django test command defaults to `catalog.settings.test`: Django's auth
+tables use in-memory SQLite, email is captured in memory, and a fixture
+(`catalog/fixtures/cataloger.json`) supplies a cataloger account. The catalog
+database and a running Postgres are not needed.
 
 ## Deploy
 
@@ -84,7 +164,7 @@ The test command defaults to `catalog.settings.test`: Django's auth tables use i
    .venv/bin/pip install -r requirements.lock
    ```
 
-2. **Configure** the environment file. It is optional by design so a missing file cannot stop the service, but production needs these values pinned: `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` and `PGPASSWORD`. Keep the file readable only by the service account.
+2. **Configure** `catalog/settings/local_settings.py` from the example. Production needs these values pinned: `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` and the database password. Keep the file readable only by the service account.
 
 3. **Prepare the database.** Confirm the catalog tables exist and the app role can read and write them. Create the auth schema if the role lacks `CREATE`, then run:
 
@@ -100,9 +180,9 @@ The test command defaults to `catalog.settings.test`: Django's auth tables use i
    .venv/bin/python manage.py check --deploy
    ```
 
-   With `DEBUG=0`, the app refuses to start on the built-in development key. Secure cookies are on by default; `SECURE_COOKIES=1` pins them. Enable `SSL_REDIRECT=1` only after the proxy sends `X-Forwarded-Proto`, or HTTPS requests will loop.
+   With `DEBUG = False`, the app refuses to start on the built-in development key. Secure cookies are on by default; `SECURE_COOKIES = True` pins them. Enable `SSL_REDIRECT = True` only after the proxy sends `X-Forwarded-Proto`, or HTTPS requests will loop.
 
-5. **Run the service.** The included `catalog_manager.service` is a starting point: it expects the app in `/var/lib/catalog_manager`, a `.env` beside it, and gunicorn on `127.0.0.1:8000`. Adjust `User`, paths and workers for the host.
+5. **Run the service.** The included `catalog_manager.service` is a starting point: it expects the app in `/var/lib/catalog_manager`, a configured `catalog/settings/local_settings.py`, and gunicorn on `127.0.0.1:8000`. Adjust `User`, paths and workers for the host.
 
 6. **Put it behind a reverse proxy.** The proxy should terminate TLS, preserve the public `Host`, and send `X-Forwarded-Proto`, `X-Real-IP` and `X-Forwarded-For`. Set `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` to the public names, and keep `CATALOG_TRUSTED_PROXIES` limited to the proxy addresses that may supply `X-Real-IP`.
 

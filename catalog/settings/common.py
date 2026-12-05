@@ -35,6 +35,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "catalog.apps.CatalogConfig",
+    "catalog.jobs.apps.JobsConfig",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -166,4 +167,13 @@ RATELIMIT_IP_META_KEY = "catalog.proxy.client_ip"
 # Who may use the site: membership in this Django auth group (see
 # catalog/apps.py, which creates it on migrate).
 CATALOGUER_GROUP = env("CATALOGUER_GROUP", "cataloguer")
+# --- Job queue (API) -------------------------------------------------------
+# The API is the queue. A worker on another system claims a job over HTTP,
+# runs gitpull on its own host, and reports the result. The Django app never
+# runs gitpull.
+JOBQUEUE_API_TOKEN = env("JOBQUEUE_API_TOKEN", "")
+GITPULL_TARGET_ROOT = env("GITPULL_TARGET_ROOT", str(BASE_DIR / "var" / "gitpull"))
+GITPULL_MAX_ATTEMPTS = int(env("GITPULL_MAX_ATTEMPTS", "3"))
+# How long a claimed job is leased before another worker may claim it.
+JOBQUEUE_LEASE_SECONDS = int(env("JOBQUEUE_LEASE_SECONDS", "3600"))
 os.makedirs(LOG_DIR, exist_ok=True)
