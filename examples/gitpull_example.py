@@ -9,7 +9,7 @@ Add a job:
 
 Pull and run one job:
 
-    python gitpull_example.py --once
+    python gitpull_example.py --single-run
 """
 
 import argparse
@@ -106,7 +106,7 @@ def main():
     parser.add_argument("--command", default=os.environ.get("GITPULL_COMMAND", "python3 gitpull.py"))
     parser.add_argument("--enqueue", type=int, metavar="EBOOK", help="add a job and exit")
     parser.add_argument("--target-root", default="")
-    parser.add_argument("--once", action="store_true", help="run one job and exit")
+    parser.add_argument("--single-run", action="store_true", help="run one pass and exit")
     parser.add_argument("--sleep", type=int, default=5)
     args = parser.parse_args()
 
@@ -124,7 +124,7 @@ def main():
 
     while True:
         work_once(base_url, args.token, args.worker, args.command)
-        if args.once:
+        if args.single_run:
             return
         time.sleep(args.sleep)
 
