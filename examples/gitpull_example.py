@@ -4,7 +4,8 @@
 This file is an example. It is not part of the Django app. Run it on the system
 that has gitpull.py and the checkout directories.
 
-It claims a job, runs gitpull.py, and reports success or failure.
+It claims a job, runs gitpull.py, and reports success or failure. Use
+--enqueue to add a job instead of working.
 """
 
 import argparse
@@ -52,6 +53,8 @@ def main():
     parser.add_argument("--token", default=os.environ.get("JOBQUEUE_API_TOKEN", ""))
     parser.add_argument("--worker", default=os.environ.get("JOBQUEUE_WORKER_NAME", socket.gethostname()))
     parser.add_argument("--command", default=os.environ.get("GITPULL_COMMAND", "python3 gitpull.py"))
+    parser.add_argument("--enqueue", type=int, metavar="EBOOK", help="add a job and exit")
+    parser.add_argument("--target-root", default=os.environ.get("GITPULL_TARGET_ROOT", ""))
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--sleep", type=int, default=5)
     args = parser.parse_args()
@@ -60,6 +63,17 @@ def main():
         sys.exit("Set JOBQUEUE_API_TOKEN or pass --token.")
 
     base = args.api_url.rstrip("/")
+    if args.enqueue:
+        if not args.target_root:
+            sys.exit("Pass --target-root with --enqueue.")
+        job = call(
+            "%s/api/jobs/" % base,
+            args.token,
+            {"ebook": args.enqueue, "target_root": args.target_root},
+        )
+        print(json.dumps(job, indent=2))
+        return
+
     while True:
         job = claim(base, args.token, args.worker)
         if job is None:

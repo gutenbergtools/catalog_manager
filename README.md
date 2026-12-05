@@ -142,8 +142,8 @@ read-only Job queue page.
 - Claim, complete, and fail are conditional updates.
 - A failed job returns to `queued` until `max_attempts` is reached.
 
-`examples/gitpull_example.py` shows a worker that uses this API and runs
-gitpull.
+`examples/gitpull_example.py` shows both sides. Use `--enqueue` to add a job.
+Run it without that flag to claim a job and run gitpull.
 
 ## Tests
 
