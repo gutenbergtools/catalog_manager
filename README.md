@@ -170,6 +170,9 @@ When a job has addresses in `notify`, the worker emails them with the result
 after the job's last attempt. Set `EMAIL_FROM` on ibiblio to choose the
 address those emails come from.
 
+The cron that already reads `PUSHDIR` can run the producer for each file. That
+replaces copying trigger files to ibiblio.
+
 ### Look at the jobs
 
 Query the table:
