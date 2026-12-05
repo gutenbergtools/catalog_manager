@@ -11,6 +11,10 @@ Pull and run one pass:
 
     python gitpull_example.py --single-run
 
+Process all ready jobs and exit:
+
+    python gitpull_example.py --drain
+
 Keep polling and retry failed jobs:
 
     python gitpull_example.py
@@ -89,7 +93,7 @@ def work_once(base_url, token, worker, command):
     job = claim_job(base_url, token, worker)
     if job is None:
         print("No jobs.")
-        return
+        return False
 
     job_id = job["id"]
     attempt = job["attempt"]
@@ -105,6 +109,7 @@ def work_once(base_url, token, worker, command):
     else:
         report_success(base_url, token, job_id, output)
         print(f"Job {job_id} completed on attempt {attempt}.")
+    return True
 
 
 def main():
@@ -116,6 +121,7 @@ def main():
     parser.add_argument("--enqueue", type=int, metavar="EBOOK", help="add a job and exit")
     parser.add_argument("--target-root", default="")
     parser.add_argument("--single-run", action="store_true", help="run one pass and exit")
+    parser.add_argument("--drain", action="store_true", help="run until the queue is empty, then exit")
     parser.add_argument("--sleep", type=int, default=5)
     args = parser.parse_args()
 
@@ -133,8 +139,8 @@ def main():
 
     # A failed job is queued again, so the next pass retries it.
     while True:
-        work_once(base_url, args.token, args.worker, args.command)
-        if args.single_run:
+        worked = work_once(base_url, args.token, args.worker, args.command)
+        if args.single_run or (args.drain and not worked):
             return
         time.sleep(args.sleep)
 

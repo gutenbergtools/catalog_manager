@@ -25,7 +25,7 @@ class Job(models.Model):
 
     state = models.CharField(max_length=16, choices=State.choices, default=State.QUEUED)
     attempt = models.PositiveSmallIntegerField(default=0)
-    max_attempts = models.PositiveSmallIntegerField(default=3)
+    max_attempts = models.PositiveSmallIntegerField(default=2)
 
     #: Host/worker that most recently claimed the job.
     worker = models.CharField(max_length=255, blank=True)
