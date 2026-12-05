@@ -161,9 +161,15 @@ export JOBQUEUE_API_TOKEN="<token>"
 python gitpull_producer.py --ebook 12345
 ```
 
-For a new book, the producer also looks in `PUSHDIR`, which is `/home/push`
-unless you set it, for `<ebook number>.json`. If the file is there, it sends
-the contents as `metadata`.
+The producer also looks in `PUSHDIR`, which is `/home/push` unless you set it,
+for the Workflow's trigger file for the ebook. If `<ebook number>.json` is
+there, it sends the contents as `metadata`. If that file or
+`<ebook number>.txt` is there, it also sends the name of the user who owns the
+file as `notify`.
+
+When a job names someone in `notify`, the worker emails that person with the
+result after the job's last attempt. Set `EMAIL_FROM` on ibiblio to choose the
+address those emails come from.
 
 ### Call the producer from a git hook
 

@@ -11,10 +11,10 @@ each ebook to pull.
 The job carries only the ebook number. The worker works out where the files
 go on ibiblio.
 
-A new book also needs its catalog metadata. That is the JSON file the
-Workflow writes for the book. The producer looks for <ebook number>.json in
-PUSHDIR, the folder the Workflow writes to, and sends its contents with the
-job.
+If the Workflow has written <ebook number>.json or <ebook number>.txt for this
+ebook in PUSHDIR, the folder the Workflow writes to, two more things go in the
+job: the contents of the JSON file, which a new book needs, and the name of
+the user who owns that file, who gets an email with the result.
 """
 
 import argparse
@@ -25,20 +25,23 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+try:
+    import pwd
+except ImportError:  # Windows has no user database
+    pwd = None
 
-def read_metadata(push_dir, ebook):
-    """Return the contents of the Workflow's JSON file for this ebook, or None."""
-    path = Path(push_dir, f"{ebook}.json")
-    if path.is_file():
-        return json.loads(path.read_text(encoding="utf-8"))
+
+def trigger_file(push_dir, ebook):
+    """Return the Workflow's JSON file for this ebook, or its txt file, or None."""
+    for extension in (".json", ".txt"):
+        path = Path(push_dir, f"{ebook}{extension}")
+        if path.is_file():
+            return path
     return None
 
 
-def add_job(api_url, token, ebook, metadata=None):
+def add_job(api_url, token, payload):
     """Send one gitpull job. Return the job id."""
-    payload = {"ebook": ebook}
-    if metadata is not None:
-        payload["metadata"] = metadata
     request = urllib.request.Request(
         f"{api_url}/api/jobs/",
         data=json.dumps({"kind": "gitpull", "payload": payload}).encode("utf-8"),
@@ -55,24 +58,32 @@ def main():
     parser.add_argument("--token", default=os.environ.get("JOBQUEUE_API_TOKEN", ""))
     parser.add_argument("--ebook", type=int, required=True, help="ebook number to pull")
     parser.add_argument(
-        "--push-dir", default=os.environ.get("PUSHDIR", "/home/push"), help="folder the Workflow writes JSON files to"
+        "--push-dir",
+        default=os.environ.get("PUSHDIR", "/home/push"),
+        help="folder the Workflow writes trigger files to",
     )
     args = parser.parse_args()
 
     if not args.token:
         sys.exit("Set JOBQUEUE_API_TOKEN or pass --token.")
-    metadata = None
-    if args.push_dir:
-        try:
-            metadata = read_metadata(args.push_dir, args.ebook)
-        except ValueError:
-            sys.exit(f"The metadata file for ebook {args.ebook} in {args.push_dir} is not valid JSON.")
+    payload = {"ebook": args.ebook}
+    trigger = trigger_file(args.push_dir, args.ebook)
+    if trigger is not None:
+        if trigger.suffix == ".json":
+            try:
+                payload["metadata"] = json.loads(trigger.read_text(encoding="utf-8"))
+            except ValueError:
+                sys.exit(f"{trigger} is not valid JSON.")
+        if pwd is not None:
+            # dopull.py emailed the user who owns the trigger file.
+            payload["notify"] = pwd.getpwuid(trigger.stat().st_uid).pw_name
+
     try:
-        job_id = add_job(args.api_url.rstrip("/"), args.token, args.ebook, metadata)
+        job_id = add_job(args.api_url.rstrip("/"), args.token, payload)
     except urllib.error.HTTPError as error:
         sys.exit(f"Catalog Manager rejected the job. HTTP {error.code}: {error.read().decode('utf-8')}")
     print(f"Added gitpull job {job_id} for ebook {args.ebook}.")
-    if metadata is not None:
+    if "metadata" in payload:
         print("It includes the book's metadata.")
 
 
