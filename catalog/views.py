@@ -187,28 +187,55 @@ def author_detail(request, pk):
 
 _ENTITY = {
     "subject": {
-        "title": "Subjects", "kind": "Subject", "model": "Subject",
-        "pk_attr": "id", "label_attr": "subject", "search": c.search_subjects,
+        "title": "Subjects",
+        "kind": "Subject",
+        "model": "Subject",
+        "pk_attr": "id",
+        "label_attr": "subject",
+        "search": c.search_subjects,
         "fields": [("subject", "Subject", "text", 240)],
-        "list": "subjects", "detail": "subject", "path": "/subjects/",
+        "list": "subjects",
+        "detail": "subject",
+        "path": "/subjects/",
     },
     "category": {
-        "title": "Categories", "kind": "Category", "model": "Category",
-        "pk_attr": "pk", "label_attr": "category", "search": c.search_categories,
+        "title": "Categories",
+        "kind": "Category",
+        "model": "Category",
+        "pk_attr": "pk",
+        "label_attr": "category",
+        "search": c.search_categories,
         "fields": [("category", "Category", "text", 240)],
-        "list": "categories", "detail": "category", "path": "/categories/",
+        "list": "categories",
+        "detail": "category",
+        "path": "/categories/",
     },
     "lang": {
-        "title": "Languages", "kind": "Language", "model": "Lang",
-        "pk_attr": "id", "label_attr": "language", "search": c.search_langs,
-        "str_pk": True, "fields": [("pk", "Code", "text", 10), ("lang", "Language", "text", 80)],
-        "list": "langs", "detail": "lang", "path": "/languages/", "url": "language",
+        "title": "Languages",
+        "kind": "Language",
+        "model": "Lang",
+        "pk_attr": "id",
+        "label_attr": "language",
+        "search": c.search_langs,
+        "str_pk": True,
+        "fields": [("pk", "Code", "text", 10), ("lang", "Language", "text", 80)],
+        "list": "langs",
+        "detail": "lang",
+        "path": "/languages/",
+        "url": "language",
     },
     "locc": {
-        "title": "LoC Classes", "kind": "LoC Class", "model": "Locc",
-        "pk_attr": "id", "label_attr": "locc", "search": c.search_loccs,
-        "str_pk": True, "fields": [("pk", "Code", "text", 10), ("locc", "Class name", "text", 240)],
-        "list": "loccs", "detail": "locc", "path": "/loccs/",
+        "title": "LoC Classes",
+        "kind": "LoC Class",
+        "model": "Locc",
+        "pk_attr": "id",
+        "label_attr": "locc",
+        "search": c.search_loccs,
+        "str_pk": True,
+        "fields": [("pk", "Code", "text", 10), ("locc", "Class name", "text", 240)],
+        "list": "loccs",
+        "detail": "locc",
+        "path": "/loccs/",
     },
 }
 
@@ -216,10 +243,15 @@ _ENTITY = {
 def entity(request, name, pk=None):
     meta = _ENTITY[name]
     context = {
-        "title": meta["title"], "op": name, "kind": meta["kind"],
-        "fields": meta["fields"], "list_url": meta["list"], "detail": meta["detail"],
+        "title": meta["title"],
+        "op": name,
+        "kind": meta["kind"],
+        "fields": meta["fields"],
+        "list_url": meta["list"],
+        "detail": meta["detail"],
         # reverse(), not meta["path"], so links keep the mount prefix (/catalog/).
-        "list_path": reverse(meta["list"]), "str_pk": meta.get("str_pk", False),
+        "list_path": reverse(meta["list"]),
+        "str_pk": meta.get("str_pk", False),
     }
     if pk is None:
         return _listing(request, lambda q, p, sort: meta["search"](q, p), "entities.html", "rows", context)

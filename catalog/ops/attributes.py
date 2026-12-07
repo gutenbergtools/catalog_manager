@@ -16,23 +16,82 @@ from .helpers import (
     snap_pk,
 )
 
-
 # Attributes
 
 # Fields that are repeatable (R) in the MARC 21 spec, plus Project Gutenberg's
 # own local tags, which the spec does not govern. Every other tag is
 # nonrepeatable (NR), so a second value is refused on create.
-REPEATABLE_TAGS = frozenset((
-    20, 41, 43, 246, 247, 250, 260, 264, 300, 362,
-    440, 490, 500, 501, 504, 505, 506, 508, 510, 511, 513,
-    520, 524, 525, 526, 530, 533, 538, 546, 547, 550, 555,
-    561, 563, 580, 583, 586,
-    700, 710, 711, 720, 730, 740, 752,
-    760, 762, 765, 767, 770, 772, 773, 774, 775, 776, 777,
-    780, 785, 786, 787,
-    800, 810, 811, 830, 856,
-    901, 904, 908,
-))
+REPEATABLE_TAGS = frozenset(
+    (
+        20,
+        41,
+        43,
+        246,
+        247,
+        250,
+        260,
+        264,
+        300,
+        362,
+        440,
+        490,
+        500,
+        501,
+        504,
+        505,
+        506,
+        508,
+        510,
+        511,
+        513,
+        520,
+        524,
+        525,
+        526,
+        530,
+        533,
+        538,
+        546,
+        547,
+        550,
+        555,
+        561,
+        563,
+        580,
+        583,
+        586,
+        700,
+        710,
+        711,
+        720,
+        730,
+        740,
+        752,
+        760,
+        762,
+        765,
+        767,
+        770,
+        772,
+        773,
+        774,
+        775,
+        776,
+        777,
+        780,
+        785,
+        786,
+        787,
+        800,
+        810,
+        811,
+        830,
+        856,
+        901,
+        904,
+        908,
+    )
+)
 
 
 def _attr_val(session, action, data, before):
@@ -50,7 +109,9 @@ def _attr_val(session, action, data, before):
         raise Bad("Choose a MARC tag from the list.")
     if action == "create" and after["fk_attriblist"] not in REPEATABLE_TAGS:
         a = _m().Attribute
-        if session.scalar(select(func.count()).where(a.fk_books == after["fk_books"], a.fk_attriblist == after["fk_attriblist"])):
+        if session.scalar(
+            select(func.count()).where(a.fk_books == after["fk_books"], a.fk_attriblist == after["fk_attriblist"])
+        ):
             raise Bad("That field already has a value for this book. Edit the existing row instead.")
     after["nonfiling"] = after.get("nonfiling") or 0
     if after["nonfiling"] > len(after["text"]):

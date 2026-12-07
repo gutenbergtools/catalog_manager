@@ -2,6 +2,7 @@
 
 import re
 from datetime import date, datetime
+
 from django import forms
 from django.core.exceptions import ValidationError
 
@@ -31,7 +32,6 @@ class FlagField(forms.Field):
         if raw in ("0", "false", "off", "no", ""):
             return 0
         raise ValidationError("Must be yes or no.")
-
 
 
 class CodeField(forms.RegexField):

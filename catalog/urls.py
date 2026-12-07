@@ -6,6 +6,7 @@ from django.urls import path, reverse_lazy
 from django_ratelimit.decorators import ratelimit
 
 from . import views
+from .jobs import views as job_views
 
 throttle_login = ratelimit(key="ip", rate=settings.RATE_LOGIN, method="POST", block=True)
 throttle_user = ratelimit(key="post:username", rate=settings.RATE_LOGIN_USER, method="POST", block=True)
@@ -17,6 +18,7 @@ urlpatterns = [
     path("authors/", views.authors, name="authors"),
     path("author/<int:pk>/", views.author_detail, name="author"),
     path("change/propose/", views.change_propose, name="change_propose"),
+    path("api/jobs/", job_views.jobs, name="jobs"),
     path(
         "password/",
         auth.PasswordChangeView.as_view(

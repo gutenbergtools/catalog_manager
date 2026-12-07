@@ -7,7 +7,7 @@ from sqlalchemy import and_, select, text
 
 from .. import catalog as c
 from ..changelog import book_author_changelog, book_changelog
-from ..clean import LANG_RE, LOCC_RE, BAForm, BookForm, CodeField, Bad, cleaned
+from ..clean import LANG_RE, LOCC_RE, Bad, BAForm, BookForm, CodeField, cleaned
 from .helpers import (
     Op,
     _ids,
@@ -23,8 +23,8 @@ from .helpers import (
     snap_pk,
 )
 
-
 # Book
+
 
 def article_length(title):
     """Nonfiling seed for a new title: the length of a leading English article."""
@@ -77,23 +77,20 @@ def _book_apply(session, action, before, after):
     )
     if action == "create" or (
         action == "update"
-        and ((before or {}).get("title") != after.get("title") or (before or {}).get("nonfiling") != after.get("nonfiling"))
+        and (
+            (before or {}).get("title") != after.get("title")
+            or (before or {}).get("nonfiling") != after.get("nonfiling")
+        )
     ):
         # books.title is only a cache of the MARC 245 value, so edit the source
         # field too or the trigger would immediately restore the old title.
         result = session.execute(
-            text(
-                "update attributes set text = :t, nonfiling = :n "
-                "where fk_books = :b and fk_attriblist = 245"
-            ),
+            text("update attributes set text = :t, nonfiling = :n where fk_books = :b and fk_attriblist = 245"),
             {"t": after.get("title") or "", "n": after.get("nonfiling") or 0, "b": after["pk"]},
         )
         if not result.rowcount:
             session.execute(
-                text(
-                    "insert into attributes (fk_books, fk_attriblist, text, nonfiling) "
-                    "values (:b, 245, :t, :n)"
-                ),
+                text("insert into attributes (fk_books, fk_attriblist, text, nonfiling) values (:b, 245, :t, :n)"),
                 {
                     "b": after["pk"],
                     "t": after.get("title") or "",
@@ -131,6 +128,7 @@ add_link("book_category", "t_mn_books_categories", "fk_categories", "category", 
 
 
 # Book author
+
 
 def _ba_snap(session, data):
     data = dict(data)

@@ -110,6 +110,12 @@ DATABASES = {
 AUTH_SCHEMA = "django"
 
 # ---------------------------------------------------------------------------
+# Job queue
+# ---------------------------------------------------------------------------
+# Shared token for the job queue API. Empty disables the API.
+# JOBQUEUE_API_TOKEN = "replace-with-a-long-random-secret"
+
+# ---------------------------------------------------------------------------
 # Email
 # ---------------------------------------------------------------------------
 # Production mail is relayed through the local host. A local MTA normally

@@ -35,6 +35,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "catalog.apps.CatalogConfig",
+    "procrastinate.contrib.django",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -166,4 +167,10 @@ RATELIMIT_IP_META_KEY = "catalog.proxy.client_ip"
 # Who may use the site: membership in this Django auth group (see
 # catalog/apps.py, which creates it on migrate).
 CATALOGUER_GROUP = env("CATALOGUER_GROUP", "cataloguer")
+# --- Job queue (API) -------------------------------------------------------
+# A producer adds a job over HTTPS. Procrastinate stores it in Postgres (it is
+# the "procrastinate.contrib.django" app above). A worker on the PGLAF system
+# connects to the same database and runs gitpull there. The Django app never
+# runs gitpull.
+JOBQUEUE_API_TOKEN = env("JOBQUEUE_API_TOKEN", "")
 os.makedirs(LOG_DIR, exist_ok=True)

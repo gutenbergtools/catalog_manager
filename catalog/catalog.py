@@ -64,7 +64,6 @@ def _book_query(query):
     return cat.c.tsvec.op("@@")(func.websearch_to_tsquery("english", query))
 
 
-
 def _books_stmt(cond):
     cat = _models().t_v_appserver_books_4
     return select(cat.c.pk, cat.c.title, cat.c.author, cat.c.downloads).where(cond).order_by(cat.c.filing)
@@ -80,13 +79,14 @@ def _book_order(sort):
     }.get(sort)
 
 
-
 def _search_books(query, page=1, size=None, sort=""):
     if not query:
         return [], 0
     cat = _models().t_v_appserver_books_4
     order = _book_order(sort)
-    stmt = _books_stmt(_book_query(query)).order_by(None).order_by(order if order is not None else cat.c.downloads.desc())
+    stmt = (
+        _books_stmt(_book_query(query)).order_by(None).order_by(order if order is not None else cat.c.downloads.desc())
+    )
     with _session() as s:
         rows, total = _paginate(stmt, s, page, size)
     return _titles(rows), total
@@ -195,7 +195,9 @@ def search_authors(query, page=1, size=None, sort=""):
             else stmt.where(
                 or_(
                     *[m.Author.name.ilike(q, escape="\\") for q in patterns],
-                    exists().where(and_(m.Alias.fk_authors == m.Author.id, m.Alias.alias.ilike(patterns[0], escape="\\"))),
+                    exists().where(
+                        and_(m.Alias.fk_authors == m.Author.id, m.Alias.alias.ilike(patterns[0], escape="\\"))
+                    ),
                 )
             )
         )
@@ -214,7 +216,9 @@ def search_books(query, page=1, size=None, sort=""):
             with session() as s:
                 book = book_row(s, pk)
             if book:
-                rows = [{"pk": pk, "title": book["heading"], "authors": "", "downloads": book.get("downloads") or 0}] + rows
+                rows = [
+                    {"pk": pk, "title": book["heading"], "authors": "", "downloads": book.get("downloads") or 0}
+                ] + rows
                 total += 1
     return rows, total
 
@@ -282,8 +286,9 @@ def book_attributes(session, pk):
 
 def author_aliases(session, pk):
     m = _m()
-    return _rows(session, select(m.Alias.pk, m.Alias.alias, m.Alias.heading).where(m.Alias.fk_authors == pk).order_by(m.Alias.pk))
-
+    return _rows(
+        session, select(m.Alias.pk, m.Alias.alias, m.Alias.heading).where(m.Alias.fk_authors == pk).order_by(m.Alias.pk)
+    )
 
 
 def author_books(session, pk, sort=""):
@@ -376,7 +381,6 @@ def alias_row(session, pk):
     return {"pk": row.pk, "fk_authors": row.fk_authors, "alias": row.alias, "heading": int(row.heading or 0)}
 
 
-
 def book_page(pk):
     with session() as s:
         book = book_row(s, pk)
@@ -414,5 +418,3 @@ def author_page(pk, sort=""):
             "books": author_books(s, pk, sort),
             "nbooks": author_book_count(s, pk),
         }
-
-
