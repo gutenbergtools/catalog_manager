@@ -7,7 +7,6 @@ from sqlalchemy.dialects.postgresql import insert
 from .. import catalog as c
 from ..clean import Bad, F, Posted, cleaned, jsonable, stale
 
-
 # Framework
 
 OPS = {}
@@ -147,6 +146,7 @@ def _child_val(session, action, data, before, kind, fk, fk_name, exists):
 
 def _model_exists(model_name, cast=None):
     """An existence check for add_link, by model name and optional pk cast."""
+
     def exists(session, value):
         return session.get(getattr(_m(), model_name), cast(value) if cast else value) is not None
 
@@ -163,6 +163,7 @@ def refresh_book_title(session, book_pk):
 
 
 # Factories
+
 
 def add_link(name, table_name, field, other_name, exists, other_field=None):
     """Register a link op between one book and one other entity."""
@@ -209,6 +210,7 @@ def add_link(name, table_name, field, other_name, exists, other_field=None):
 
 def add_entity(name, model, pk_name, label_field, form, str_pk=False, in_use=None, in_use_msg=None):
     """Register create/update/delete for a simple labelled entity."""
+
     def snapshot(session, data):
         raw = data.get("pk")
         if raw in (None, ""):

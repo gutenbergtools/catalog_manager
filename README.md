@@ -5,6 +5,7 @@ Web UI for cataloging Project Gutenberg books: the record, authors, subjects, ca
 ## Requirements
 
 - Python 3.12 or newer.
+- [uv](https://docs.astral.sh/uv/).
 - PostgreSQL with the Project Gutenberg catalog tables that `libgutenberg` expects.
 - An existing catalog database and a role allowed to read and write it.
 - A reverse proxy for anything other than local development.
@@ -33,14 +34,13 @@ See `catalog/settings/local_settings.example.py` for the full list, dummy databa
 ## Install and first run
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt   # or requirements.lock
+uv sync
 cp catalog/settings/local_settings.example.py catalog/settings/local_settings.py
 # edit local_settings.py; set DEBUG = True for local development
-.venv/bin/python manage.py migrate
-.venv/bin/python manage.py createsuperuser
-.venv/bin/python manage.py collectstatic --noinput
-.venv/bin/python manage.py runserver 127.0.0.1:8000
+uv run python manage.py migrate
+uv run python manage.py createsuperuser
+uv run python manage.py collectstatic --noinput
+uv run python manage.py runserver 127.0.0.1:8000
 ```
 
 `migrate` creates Django's tables and the `cataloguer` gate group, and adds existing superusers to it. Every new superuser joins the group on save, so `createsuperuser` needs no extra step. Add each other cataloger to that group through the Django admin; new accounts are created without a password and receive a one-time emailed link to choose their own. An admin action re-sends the link later. If email is not configured, the admin gets the link to pass along by hand.
@@ -129,9 +129,8 @@ curl -X POST https://catalog.example.org/api/jobs/ \
 `puller.py`. Put it on ibiblio, in the folder that has `gitpull.py`, then:
 
 ```bash
-pip install procrastinate
 export JOBQUEUE_DATABASE_URL="postgresql://user:password@127.0.0.1:5432/gutenberg"
-python gitpull_worker.py
+uv run --with procrastinate python gitpull_worker.py
 ```
 
 It uses the same `PUBLIC`, `PRIVATE` and `UPSTREAM_REPO_DIR` variables as
@@ -189,7 +188,7 @@ a day.
 ## Tests
 
 ```bash
-.venv/bin/python manage.py test
+uv run python manage.py test
 ```
 
 The Django test command defaults to `catalog.settings.test`: Django's auth
@@ -199,11 +198,10 @@ database and a running Postgres are not needed.
 
 ## Deploy
 
-1. **Install** the locked requirements into a virtualenv:
+1. **Install** the locked dependencies with uv:
 
    ```bash
-   python3 -m venv .venv
-   .venv/bin/pip install -r requirements.lock
+   uv sync --frozen
    ```
 
 2. **Configure** `catalog/settings/local_settings.py` from the example. Production needs these values pinned: `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` and the database password. Keep the file readable only by the service account.
@@ -211,15 +209,15 @@ database and a running Postgres are not needed.
 3. **Prepare the database.** Confirm the catalog tables exist and the app role can read and write them. Create the auth schema if the role lacks `CREATE`, then run:
 
    ```bash
-   .venv/bin/python manage.py migrate
-   .venv/bin/python manage.py createsuperuser
-   .venv/bin/python manage.py collectstatic --noinput
+   uv run python manage.py migrate
+   uv run python manage.py createsuperuser
+   uv run python manage.py collectstatic --noinput
    ```
 
 4. **Check the deployment** before switching traffic:
 
    ```bash
-   .venv/bin/python manage.py check --deploy
+   uv run python manage.py check --deploy
    ```
 
    With `DEBUG = False`, the app refuses to start on the built-in development key. Secure cookies are on by default; `SECURE_COOKIES = True` pins them. Enable `SSL_REDIRECT = True` only after the proxy sends `X-Forwarded-Proto`, or HTTPS requests will loop.

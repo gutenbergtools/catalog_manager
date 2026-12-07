@@ -15,8 +15,8 @@ from .helpers import (
     snap_pk,
 )
 
-
 # Author
+
 
 def _author_val(session, action, data, before):
     if action == "delete":
@@ -60,6 +60,7 @@ Op(
     validate=_author_val,
     apply=_author_apply,
 )
+
 
 def _alias_val(session, action, data, before):
     after = _child_val(session, action, data, before, "alias", "fk_authors", "author", c.exists_author)

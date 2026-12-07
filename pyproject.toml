@@ -1,3 +1,25 @@
+[project]
+name = "catalog-manager"
+version = "0.1.0"
+description = "Web UI for cataloging Project Gutenberg books"
+requires-python = ">=3.12"
+dependencies = [
+    "Django>=5.0,<5.3",
+    "SQLAlchemy>=2.0",
+    "psycopg[binary]>=3.1",
+    "libgutenberg>=0.11.1",
+    "django-ratelimit>=4.1",
+    "whitenoise>=6.6",
+    "procrastinate>=3.12",
+    "gunicorn>=21.2",
+]
+
+[dependency-groups]
+dev = ["ruff>=0.9"]
+
+[tool.uv]
+package = false
+
 [tool.ruff]
 line-length = 120
 target-version = "py312"

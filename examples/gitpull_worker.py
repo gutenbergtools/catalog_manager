@@ -5,9 +5,8 @@ Run this on ibiblio, in the folder that has gitpull.py. It takes the place of
 the cron job that ran puller.py: it waits for gitpull jobs and runs them one
 at a time.
 
-    pip install procrastinate
     export JOBQUEUE_DATABASE_URL="postgresql://user:password@127.0.0.1:5432/gutenberg"
-    python gitpull_worker.py
+    uv run --with procrastinate python gitpull_worker.py
 
 PUBLIC, PRIVATE and UPSTREAM_REPO_DIR mean what they mean in puller.py.
 EMAIL_FROM is the address that result emails come from. It defaults to

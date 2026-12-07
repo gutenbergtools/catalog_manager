@@ -199,13 +199,11 @@ class ChangelogSqlTests(SimpleTestCase):
         after = {"fk_books": 1, "fk_authors": 2, "fk_roles": "cr", "heading": 1}
         self.assertEqual(
             book_author_changelog("link", None, after),
-            "insert into mn_books_authors (fk_books, fk_authors, fk_roles, heading)"
-            " values (1, 2, 'cr', 1)",
+            "insert into mn_books_authors (fk_books, fk_authors, fk_roles, heading) values (1, 2, 'cr', 1)",
         )
         self.assertEqual(
             book_author_changelog("update", None, {**after, "fk_roles": "ed", "heading": 0}),
-            "update mn_books_authors set fk_roles = 'ed', heading = 0"
-            " where fk_books = 1 and fk_authors = 2",
+            "update mn_books_authors set fk_roles = 'ed', heading = 0 where fk_books = 1 and fk_authors = 2",
         )
         self.assertEqual(
             book_author_changelog("unlink", None, after),
@@ -233,7 +231,9 @@ class ChangelogSqlTests(SimpleTestCase):
 
     def test_attribute(self):
         self.assertEqual(
-            default_changelog_sql("attribute", "update", {"pk": 99, "fk_attriblist": 245}, {"pk": 99, "fk_attriblist": 245}),
+            default_changelog_sql(
+                "attribute", "update", {"pk": 99, "fk_attriblist": 245}, {"pk": 99, "fk_attriblist": 245}
+            ),
             "update attributes set fk_attriblist = 245 where pk = 99",
         )
         self.assertEqual(
@@ -241,7 +241,15 @@ class ChangelogSqlTests(SimpleTestCase):
                 "attribute",
                 "create",
                 None,
-                {"pk": 5, "fk_books": 5, "fk_attriblist": 700, "text": "A note", "nonfiling": 0, "indicators": "", "fk_langs": None},
+                {
+                    "pk": 5,
+                    "fk_books": 5,
+                    "fk_attriblist": 700,
+                    "text": "A note",
+                    "nonfiling": 0,
+                    "indicators": "",
+                    "fk_langs": None,
+                },
             ),
             "insert into attributes (fk_books, fk_attriblist, text, nonfiling, indicators, fk_langs)"
             " values (5, 700, 'A note', 0, '', NULL)",
@@ -397,8 +405,13 @@ class AuthorStaleTests(SimpleTestCase):
     """An original that was empty is still protected against a first write."""
 
     BEFORE = {
-        "pk": 5, "author": "Name", "born_floor": None, "born_ceil": None,
-        "died_floor": None, "died_ceil": None, "note": "filled in meanwhile",
+        "pk": 5,
+        "author": "Name",
+        "born_floor": None,
+        "born_ceil": None,
+        "died_floor": None,
+        "died_ceil": None,
+        "note": "filled in meanwhile",
     }
 
     @staticmethod
@@ -513,7 +526,5 @@ class LoginUserRateTests(TestCase):
                 REMOTE_ADDR="10.%d.%d.1" % (i // 256, i % 256),
             )
             self.assertIn(response.status_code, (200, 302))
-        blocked = self.client.post(
-            "/login/", {"username": "target", "password": "wrong"}, REMOTE_ADDR="10.9.9.9"
-        )
+        blocked = self.client.post("/login/", {"username": "target", "password": "wrong"}, REMOTE_ADDR="10.9.9.9")
         self.assertEqual(blocked.status_code, 403)
