@@ -2,7 +2,7 @@
 
 Copy this file to ``catalog/settings/local_settings.py`` (gitignored), then
 replace the example hosts, database names and secret key below. It is loaded
-after ``common.py``, so these values win over its environment defaults.
+after ``common.py``, so these values win over its defaults.
 
 The settings that a production deployment needs are active here. Advanced
 extras are at the bottom, commented out.
@@ -92,9 +92,8 @@ ADMIN_URL = "admin"
 # ---------------------------------------------------------------------------
 # Database
 # ---------------------------------------------------------------------------
-# Example database values (dummies). Replace them, or delete this block to
-# use the PGHOST / PGPORT / PGDATABASE / PGUSER / PGPASSWORD variables.
-# AUTH_SCHEMA must match the search_path below.
+# Example database values (dummies). Replace them with the real catalog
+# server values. AUTH_SCHEMA must match the search_path below.
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 DATABASES = {
     "default": {
@@ -163,7 +162,8 @@ EMAIL_TIMEOUT = 30
 # https://docs.djangoproject.com/en/5.2/ref/settings/#caches
 # https://docs.djangoproject.com/en/5.2/ref/settings/#logging
 # STATIC_ROOT = "/var/lib/catalog_manager/staticfiles"
-# CACHE_DIR and LOG_DIR are read from the environment.
+# CACHES["default"]["LOCATION"] = "/var/lib/catalog_manager/cache"
+# LOGGING["handlers"]["file"]["filename"] = "/var/lib/catalog_manager/logs/catalog_manager.log"
 
 # Rows per listing page and rate limits.
 # PAGE_SIZE = 50

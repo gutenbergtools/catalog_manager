@@ -3,30 +3,14 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-
-def env(key, default=""):
-    return os.environ.get(key, default)
-
-
-def env_list(key, default=""):
-    return [item.strip() for item in env(key, default).split(",") if item.strip()]
-
-
-LOG_DIR = Path(env("LOG_DIR", str(BASE_DIR / "logs")))
+LOG_DIR = BASE_DIR / "logs"
 _DEFAULT_KEY = "insecure-development-key-do-not-use-in-production"
-SECRET_KEY = env("SECRET_KEY", _DEFAULT_KEY)
-DEBUG = env("DEBUG", "0") == "1"
+SECRET_KEY = _DEFAULT_KEY
+DEBUG = False
 # The refuse-to-boot check for the default key lives in wsgi.py: it can only
 # run after the full settings (including local_settings) have loaded.
-ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "127.0.0.1,localhost")
-CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
-for _key, _default in (
-    ("PGHOST", "127.0.0.1"),
-    ("PGPORT", "5432"),
-    ("PGDATABASE", "gutenberg"),
-    ("PGUSER", "gutenberg"),
-):
-    os.environ.setdefault(_key, env(_key, _default))
+ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+CSRF_TRUSTED_ORIGINS = []
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -71,20 +55,38 @@ DATABASES = {
         # book data, but in their own schema (default: "django"), so the two
         # never mix. The schema is created automatically on first connect.
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": env("PGDATABASE", "gutenberg"),
-        "USER": env("PGUSER", "gutenberg"),
-        "PASSWORD": env("PGPASSWORD", ""),
-        "HOST": env("PGHOST", "127.0.0.1"),
-        "PORT": env("PGPORT", "5432"),
-        "OPTIONS": {"options": "-csearch_path=%s" % env("DB_SCHEMA", "django")},
+        "NAME": "gutenberg",
+        "USER": "gutenberg",
+        "PASSWORD": "",
+        "HOST": "127.0.0.1",
+        "PORT": "5432",
+        "OPTIONS": {"options": "-csearch_path=django"},
     },
 }
-AUTH_SCHEMA = env("DB_SCHEMA", "django")
+AUTH_SCHEMA = "django"
+
+
+def _sync_pg_env():
+    """Mirror DATABASES into the PG* variables libgutenberg reads."""
+    db = DATABASES["default"]
+    for env_key, db_key in (
+        ("PGHOST", "HOST"),
+        ("PGPORT", "PORT"),
+        ("PGDATABASE", "NAME"),
+        ("PGUSER", "USER"),
+        ("PGPASSWORD", "PASSWORD"),
+    ):
+        value = db.get(db_key)
+        if value not in (None, ""):
+            os.environ[env_key] = str(value)
+
+
+_sync_pg_env()
 MIGRATION_MODULES = {"catalog": None}
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
-        "LOCATION": env("CACHE_DIR", str(BASE_DIR / "cache")),
+        "LOCATION": str(BASE_DIR / "cache"),
         "OPTIONS": {"MAX_ENTRIES": 2000},
     }
 }
@@ -113,13 +115,13 @@ LOGGING = {
             "encoding": "utf-8",
         },
     },
-    "root": {"handlers": ["console", "file"], "level": env("LOG_LEVEL", "INFO")},
+    "root": {"handlers": ["console", "file"], "level": "INFO"},
 }
 # Password-set links live for this many seconds; two hours, not Django's
 # three-day default, because resending from the user admin is one click.
-PASSWORD_RESET_TIMEOUT = int(env("RESET_TIMEOUT", "7200"))
+PASSWORD_RESET_TIMEOUT = 7200
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = env("TIME_ZONE", "America/New_York")
+TIME_ZONE = "America/New_York"
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "static/"
@@ -132,12 +134,12 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "books"
 LOGOUT_REDIRECT_URL = "login"
-ADMIN_URL = env("ADMIN_URL", "admin").strip("/")
+ADMIN_URL = "admin"
 SESSION_COOKIE_NAME = "catalog_cat"
 CSRF_COOKIE_NAME = "catalog_cat_csrf"
 CSRF_COOKIE_HTTPONLY = True
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1048576
-SESSION_COOKIE_AGE = int(env("SESSION_AGE", "43200"))
+SESSION_COOKIE_AGE = 43200
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
@@ -148,29 +150,27 @@ SECURE_REFERRER_POLICY = "same-origin"
 # local socket Django listens on.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
-secure = env("SECURE_COOKIES", "0" if DEBUG else "1") == "1"
-if secure:
+if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = 31536000
 # The redirect stays opt-in: behind a TLS-terminating proxy that does not
 # pass X-Forwarded-Proto it loops, so the proxy should send http -> https.
-if env("SSL_REDIRECT", "0") == "1":
-    SECURE_SSL_REDIRECT = True
-PAGE_SIZE = int(env("CATALOG_PAGE_SIZE", "50"))
-RATE_LOGIN = env("CATALOG_RATE_LOGIN", "10/m")
-RATE_LOGIN_USER = env("CATALOG_RATE_LOGIN_USER", "10/m")
-RATE_POST = env("CATALOG_RATE_POST", "60/m")
-CATALOG_TRUSTED_PROXIES = env_list("CATALOG_TRUSTED_PROXIES", "127.0.0.1,::1")
+SECURE_SSL_REDIRECT = False
+PAGE_SIZE = 50
+RATE_LOGIN = "10/m"
+RATE_LOGIN_USER = "10/m"
+RATE_POST = "60/m"
+CATALOG_TRUSTED_PROXIES = ["127.0.0.1", "::1"]
 # Callable path: django-ratelimit resolves X-Real-IP only from trusted proxies.
 RATELIMIT_IP_META_KEY = "catalog.proxy.client_ip"
 # Who may use the site: membership in this Django auth group (see
 # catalog/apps.py, which creates it on migrate).
-CATALOGUER_GROUP = env("CATALOGUER_GROUP", "cataloguer")
+CATALOGUER_GROUP = "cataloguer"
 # --- Job queue (API) -------------------------------------------------------
 # A producer adds a job over HTTPS. Procrastinate stores it in Postgres (it is
 # the "procrastinate.contrib.django" app above). A worker on the PGLAF system
 # connects to the same database and runs gitpull there. The Django app never
 # runs gitpull.
-JOBQUEUE_API_TOKEN = env("JOBQUEUE_API_TOKEN", "")
+JOBQUEUE_API_TOKEN = ""
 os.makedirs(LOG_DIR, exist_ok=True)
