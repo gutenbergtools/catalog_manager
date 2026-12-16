@@ -25,24 +25,42 @@ class JobApiTests(TestCase):
 
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json(), {"id": 7, "kind": "gitpull", "payload": {"ebook": 123}})
-        # The kind is both the task name and its queue.
-        app.configure_task.assert_called_once_with("gitpull", queue="gitpull")
+        # The kind is both the task name and its queue; the per-ebook locks
+        # stop duplicate queueing and concurrent runs.
+        app.configure_task.assert_called_once_with(
+            "gitpull", queue="gitpull", queueing_lock="gitpull:123", lock="gitpull:123"
+        )
         app.configure_task.return_value.defer.assert_called_once_with(ebook=123)
 
     @mock.patch("catalog.jobs.views.app")
-    def test_payload_can_be_empty(self, app):
-        app.configure_task.return_value.defer.return_value = 8
-
+    def test_rejects_unknown_kind(self, app):
         response = self.post({"kind": "cleanup"})
 
-        self.assertEqual(response.status_code, 201)
-        app.configure_task.assert_called_once_with("cleanup", queue="cleanup")
-        app.configure_task.return_value.defer.assert_called_once_with()
+        self.assertEqual(response.status_code, 400)
+        app.configure_task.assert_not_called()
+
+    @mock.patch("catalog.jobs.views.app")
+    def test_duplicate_job_is_a_conflict(self, app):
+        from procrastinate.exceptions import AlreadyEnqueued
+
+        app.configure_task.return_value.defer.side_effect = AlreadyEnqueued
+
+        self.assertEqual(self.post(gitpull()).status_code, 409)
 
     @mock.patch("catalog.jobs.views.app")
     def test_passes_nested_payload_unchanged(self, app):
         app.configure_task.return_value.defer.return_value = 9
         metadata = {"DATA": {"TITLE": "Birds", "NOTIFY": ["reader@example.org"]}}
+
+        response = self.post({"kind": "gitpull", "payload": {"ebook": 5, "metadata": metadata}})
+
+        self.assertEqual(response.status_code, 201)
+        app.configure_task.return_value.defer.assert_called_once_with(ebook=5, metadata=metadata)
+
+    @mock.patch("catalog.jobs.views.app")
+    def test_accepts_finite_metadata_numbers(self, app):
+        app.configure_task.return_value.defer.return_value = 4
+        metadata = {"n": 1.5, "big": 10**100}
 
         response = self.post({"kind": "gitpull", "payload": {"ebook": 5, "metadata": metadata}})
 
@@ -59,15 +77,30 @@ class JobApiTests(TestCase):
             {"kind": "x" * 129, "payload": {}},
             {"kind": "gitpull", "payload": []},
             {"kind": "gitpull", "payload": "book"},
+            {"kind": "gitpull", "payload": {}},
+            {"kind": "gitpull", "payload": {"ebook": 0}},
+            {"kind": "gitpull", "payload": {"ebook": "123"}},
+            {"kind": "gitpull", "payload": {"ebook": 1, "metadata": []}},
+            {"kind": "gitpull", "payload": {"ebook": 100000000}},
             [],
         ]
         for body in bodies:
             with self.subTest(body=body):
                 response = self.post(body)
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(response.json()["error"], 'Send {"kind": "gitpull", "payload": {...}}.')
 
-        self.assertEqual(self.post("{not json", raw=True).status_code, 400)
+        raw_bad = [
+            "{not json",
+            '{"kind":"gitpull","payload":{"ebook":1,"metadata":{"x":NaN}}}',
+            '{"kind":"gitpull","payload":{"ebook":1,"metadata":{"x":"a\\u0000b"}}}',
+            '{"kind":"gitpull","payload":{"ebook":1,"metadata":{"x":1e309}}}',
+            '{"kind":"gitpull","payload":{"ebook":1,"metadata":{"x":-1e309}}}',
+            '{"kind":"gitpull","payload":{"ebook":1,"metadata":{"n":' + ("9" * 131073) + "}}}",
+            "[" * 200 + "]" * 200,
+        ]
+        for body in raw_bad:
+            with self.subTest(raw=body[:40]):
+                self.assertEqual(self.post(body, raw=True).status_code, 400)
         app.configure_task.assert_not_called()
 
     def test_requires_token(self):

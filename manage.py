@@ -4,8 +4,8 @@ import sys
 
 if __name__ == "__main__":
     # The test suite never touches the catalog database or a running Postgres.
-    if "test" in sys.argv[1:]:
-        os.environ.setdefault("DJANGO_SETTINGS_MODULE", "catalog.settings.test")
+    if sys.argv[1:2] == ["test"]:
+        os.environ["DJANGO_SETTINGS_MODULE"] = "catalog.settings.test"
     else:
         os.environ.setdefault("DJANGO_SETTINGS_MODULE", "catalog.settings")
 

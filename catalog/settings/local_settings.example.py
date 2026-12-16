@@ -86,7 +86,8 @@ CATALOG_TRUSTED_PROXIES = ["127.0.0.1", "::1"]
 # Users in this Django auth group may use the site.
 CATALOGUER_GROUP = "cataloguer"
 
-# Change the admin path away from the default.
+# The admin path. Obscurity is not a security control: the admin is
+# protected by authentication, staff-only access and login throttling.
 ADMIN_URL = "admin"
 
 # ---------------------------------------------------------------------------

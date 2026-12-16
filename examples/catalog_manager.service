@@ -1,18 +1,36 @@
 [Unit]
 Description=Catalog Manager (cataloger UI)
 After=network.target postgresql.service
+Wants=postgresql.service
 
 [Service]
 User=catalog
+Group=catalog
 Type=simple
 RuntimeDirectory=catalog_manager
+StateDirectory=catalog_manager
 WorkingDirectory=/var/lib/catalog_manager
-ExecStartPre=-/usr/bin/mkdir -p /var/run/catalog_manager
 ExecStart=/var/lib/catalog_manager/.venv/bin/gunicorn \
     --bind 127.0.0.1:8000 \
     --workers 2 \
+    --timeout 60 \
+    --graceful-timeout 30 \
+    --max-requests 1000 \
+    --max-requests-jitter 100 \
+    --access-logfile - \
     catalog.wsgi:application
-LimitNOFILE=infinity
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/catalog_manager /run/catalog_manager
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+LimitNOFILE=4096
 
 [Install]
 WantedBy=multi-user.target

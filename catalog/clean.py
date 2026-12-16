@@ -7,6 +7,9 @@ from django import forms
 from django.core.exceptions import ValidationError
 
 YEAR_MIN, YEAR_MAX = -4000, 2100
+CODE_MAX = 10
+# Catalog id columns are Postgres integer (signed 32-bit).
+PG_INT_MAX = 2147483647
 
 
 class Bad(ValueError):
@@ -37,7 +40,8 @@ class FlagField(forms.Field):
 class CodeField(forms.RegexField):
     def __init__(self, regex, case="lower", **kwargs):
         self.case = case
-        kwargs.setdefault("max_length", 10)
+        # Every code column (langs.pk, loccs.pk, roles.pk) is varchar(10).
+        kwargs.setdefault("max_length", CODE_MAX)
         if isinstance(regex, str) and not regex.startswith("\\A"):
             regex = r"\A(?:%s)\Z" % regex
         super().__init__(regex, **kwargs)
@@ -73,7 +77,15 @@ def F(**fields):
     return type("F", (forms.Form,), fields)
 
 
+def IdField(**kwargs):
+    """Positive id that fits a Postgres integer column."""
+    kwargs.setdefault("min_value", 1)
+    kwargs.setdefault("max_value", PG_INT_MAX)
+    return forms.IntegerField(**kwargs)
+
+
 BookForm = F(
+    # Ebook numbers stay well below the column limit; keep the UI bound tighter.
     pk=forms.IntegerField(min_value=1, max_value=99999999),
     title=TextField(max_length=500, required=False),
     release_date=forms.DateField(input_formats=["%Y-%m-%d"], required=False),
@@ -87,17 +99,17 @@ BookForm = F(
     was_updatemode=TextField(required=False),
 )
 AliasForm = F(
-    pk=forms.IntegerField(min_value=1, required=False),
-    fk_authors=forms.IntegerField(min_value=1),
+    pk=IdField(required=False),
+    fk_authors=IdField(),
     alias=TextField(max_length=240),
     heading=FlagField(required=False),
     was_alias=TextField(max_length=240, required=False),
     was_heading=TextField(required=False),
 )
 AttrForm = F(
-    pk=forms.IntegerField(min_value=1, required=False),
-    fk_books=forms.IntegerField(min_value=1),
-    fk_attriblist=forms.IntegerField(min_value=1),
+    pk=IdField(required=False),
+    fk_books=IdField(),
+    fk_attriblist=IdField(),
     text=TextField(max_length=20000),
     nonfiling=forms.IntegerField(min_value=0, max_value=40, required=False),
     indicators=IndicatorsField(),
@@ -110,7 +122,7 @@ AttrForm = F(
 
 
 class AuthorForm(forms.Form):
-    pk = forms.IntegerField(min_value=1, required=False)
+    pk = IdField(required=False)
     author = TextField(max_length=240)
     born_floor = forms.IntegerField(min_value=YEAR_MIN, max_value=YEAR_MAX, required=False)
     born_ceil = forms.IntegerField(min_value=YEAR_MIN, max_value=YEAR_MAX, required=False)
@@ -138,10 +150,11 @@ class AuthorForm(forms.Form):
 
 
 class BAForm(forms.Form):
-    fk_books = forms.IntegerField(min_value=1)
-    fk_authors = forms.IntegerField(min_value=1)
+    fk_books = IdField()
+    fk_authors = IdField()
     fk_roles = CodeField(ROLE_RE, required=False)
     was_roles = CodeField(ROLE_RE, required=False)
+    was_heading = FlagField(required=False)
     heading = FlagField(required=False)
 
     def clean_heading(self):
@@ -196,13 +209,15 @@ class LangForm(forms.Form):
 
 def entity_form(label, str_pk=False, regex=None, case="lower"):
     return F(
-        pk=CodeField(regex, case=case) if str_pk else forms.IntegerField(min_value=1),
+        pk=CodeField(regex, case=case) if str_pk else IdField(),
         **{label: TextField(max_length=240), "was_" + label: TextField(max_length=240, required=False)},
     )
 
 
 def like_pattern(query):
-    return str(query or "").strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    # NUL cannot be sent to Postgres in a text parameter.
+    text = str(query or "").replace("\x00", "").strip()
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def jsonable(value):

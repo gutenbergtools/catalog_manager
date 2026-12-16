@@ -113,14 +113,16 @@ stands for the whole file:
 The worker writes it to `$PRIVATE/logs/json/<ebook number>.json`, where the
 catalog update reads it.
 
-`kind` is the name of the job and of its queue. A worker only takes the kinds
-it knows how to run, so a new kind needs its own worker:
+`kind` is the name of the job and of its queue. The API only accepts the kinds
+listed in `JOB_KINDS` (`catalog/jobs/views.py`), and a worker only takes the
+kinds it knows how to run, so a new kind needs both its own worker and an entry
+in `JOB_KINDS`/`_payload_error`:
 
 ```bash
 curl -X POST https://catalog.example.org/api/jobs/ \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"kind":"metadata","payload":{"book":123}}'
+  -d '{"kind":"gitpull","payload":{"ebook":12345}}'
 ```
 
 ### Run a worker
@@ -220,10 +222,10 @@ database and a running Postgres are not needed.
    uv run python manage.py check --deploy
    ```
 
-   With `DEBUG = False`, the app refuses to start on the built-in development key. Secure cookies are on by default; `SECURE_COOKIES = True` pins them. Enable `SSL_REDIRECT = True` only after the proxy sends `X-Forwarded-Proto`, or HTTPS requests will loop.
+   With `DEBUG = False`, the app refuses to start on the built-in development key. Secure cookies are on by default; `SESSION_COOKIE_SECURE`/`CSRF_COOKIE_SECURE` pin them. Enable `SECURE_SSL_REDIRECT` only after the proxy sends `X-Forwarded-Proto`, or HTTPS requests will loop.
 
 5. **Run the service.** `examples/catalog_manager.service` is a starting point: it expects the app in `/var/lib/catalog_manager`, a configured `catalog/settings/local_settings.py`, and gunicorn on `127.0.0.1:8000`. Adjust `User`, paths and workers for the host.
 
-6. **Put it behind a reverse proxy.** `examples/apache-catalog_manager.conf` is an Apache example. The proxy should terminate TLS, preserve the public `Host`, and send `X-Forwarded-Proto`, `X-Real-IP` and `X-Forwarded-For`. Set `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` to the public names, and keep `CATALOG_TRUSTED_PROXIES` limited to the proxy addresses that may supply `X-Real-IP`.
+6. **Put it behind a reverse proxy.** `examples/apache-catalog_manager.conf` is an Apache example. The proxy should terminate TLS, preserve the public `Host`, and send `X-Forwarded-Proto` and `X-Real-IP` (overwriting, not appending, any client-supplied values). Set `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` to the public names, and keep `CATALOG_TRUSTED_PROXIES` limited to the proxy addresses that may supply `X-Real-IP`.
 
-7. **Email.** Configure the `EMAIL_*` settings so password-set links go out. Without email, the admin still gets each link to send by hand. Links are single-use and expire after `RESET_TIMEOUT` seconds (two hours by default).
+7. **Email.** Configure the `EMAIL_*` settings so password-set links go out. Without email, the admin still gets each link to send by hand. Links are single-use and expire after `PASSWORD_RESET_TIMEOUT` seconds (two hours by default).

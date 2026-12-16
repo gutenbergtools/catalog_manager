@@ -36,19 +36,23 @@ def ensure_schema(sender, connection, **kwargs):
     key = (schema, connection.settings_dict.get("NAME"))
     if key in _ensured:
         return
-    _ensured.add(key)
-    if not schema.replace("_", "a").isalnum():
+    if not schema.isidentifier():
         log.warning("Auth schema name %r is not a plain identifier.", schema)
         return
     try:
+        from psycopg import sql
+
         with connection.cursor() as cursor:
-            cursor.execute("CREATE SCHEMA IF NOT EXISTS %s" % schema)
-    except Exception:
+            cursor.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
+    except Exception as exc:
         log.warning(
             "Could not create schema %s (missing privileges?). Create it once "
-            "with a privileged account, then migrate again.",
+            "with a privileged account, then migrate again: %s",
             schema,
+            exc,
         )
+    else:
+        _ensured.add(key)
 
 
 @receiver(post_migrate)

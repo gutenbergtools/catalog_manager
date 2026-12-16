@@ -2,6 +2,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin
+from django.db import transaction
 
 from .invite import reset_link, send_invite
 
@@ -18,7 +19,10 @@ class InviteForm(forms.ModelForm):
         fields = ("username", "email", "groups")
 
 
-admin.site.unregister(get_user_model())
+try:
+    admin.site.unregister(get_user_model())
+except admin.sites.NotRegistered:
+    pass
 
 
 @admin.register(get_user_model())
@@ -36,7 +40,7 @@ class CatalogUserAdmin(UserAdmin):
         super().save_model(request, obj, form, change)
 
     def response_add(self, request, obj, post_url_continue=None):
-        self._invite(request, obj)
+        self._invite(request, obj, after_commit=True)
         return super().response_add(request, obj, post_url_continue)
 
     @admin.action(description="Send password-set email")
@@ -44,12 +48,21 @@ class CatalogUserAdmin(UserAdmin):
         for user in queryset:
             self._invite(request, user)
 
-    def _invite(self, request, user):
-        if send_invite(request, user):
-            messages.success(request, "Password-set email sent to %s." % (user.email or user.username))
+    def _invite(self, request, user, after_commit=False):
+        def send():
+            if send_invite(request, user):
+                messages.success(request, "Password-set email sent to %s." % (user.email or user.username))
+            else:
+                messages.warning(
+                    request,
+                    "No email could be sent. Send this link to %s yourself: %s"
+                    % (user.email or user.username, reset_link(request, user)),
+                )
+
+        # The add view runs in a transaction: sending mail (an external side
+        # effect) before the user row commits could email a link for an
+        # account that is rolled back, and holds the transaction open.
+        if after_commit:
+            transaction.on_commit(send)
         else:
-            messages.warning(
-                request,
-                "No email could be sent. Send this link to %s yourself: %s"
-                % (user.email or user.username, reset_link(request, user)),
-            )
+            send()

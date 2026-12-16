@@ -12,7 +12,7 @@
 {% for name, label, type, maxlen in fields %}
 <tr>
 <th><label for="id_{{ name }}">{{ label }}</label></th>
-<td><input id="id_{{ name }}" name="{{ name }}" type="{{ type }}" required maxlength="{{ maxlen }}" value="{% if name == 'pk' %}{{ row.pk }}{% else %}{{ row.name }}{% endif %}"{% if name == 'pk' and not str_pk %} readonly{% endif %}>{% if name != 'pk' %}<input type="hidden" name="was_{{ name }}" value="{{ row.name|default_if_none:'' }}">{% endif %}</td>
+<td><input id="id_{{ name }}" name="{{ name }}" type="{{ type }}" required maxlength="{{ maxlen }}" value="{% if name == 'pk' %}{{ row.pk }}{% else %}{{ row.name }}{% endif %}"{% if name == 'pk' %} readonly{% endif %}>{% if name != 'pk' %}<input type="hidden" name="was_{{ name }}" value="{{ row.name|default_if_none:'' }}">{% endif %}</td>
 </tr>
 {% endfor %}
 </tbody>

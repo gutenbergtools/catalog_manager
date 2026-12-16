@@ -34,9 +34,16 @@ def _literal(value):
     """A value as SQL text: quoted strings, NULL, or a bare number."""
     if value is None:
         return "NULL"
-    if isinstance(value, str):
-        return "'%s'" % _escape(value)
-    return str(value)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    text = str(value)
+    if "\\" in text:
+        # Backslashes are only special outside standard_conforming_strings;
+        # an E'' string interprets them the same way in every session.
+        return "E'%s'" % text.replace("\\", "\\\\").replace("'", "''")
+    return "'%s'" % _escape(text)
 
 
 def _present(values, columns):
@@ -105,11 +112,18 @@ def book_author_changelog(action, before, after):
     if action == "link":
         return insert_sql("mn_books_authors", {**keys, "heading": after["heading"]})
     if action == "update":
+        where = {"fk_books": after["fk_books"], "fk_authors": after["fk_authors"]}
+        if before and before.get("fk_roles") != after["fk_roles"]:
+            # The update matched the old role, so the history must too.
+            where["fk_roles"] = before["fk_roles"]
         return update_sql(
             "mn_books_authors",
             {"fk_roles": after["fk_roles"], "heading": after["heading"]},
-            {"fk_books": after["fk_books"], "fk_authors": after["fk_authors"]},
+            where,
         )
+    if action == "unlink" and before:
+        # The row deleted is the one matched by the old role.
+        keys["fk_roles"] = before["fk_roles"]
     return delete_sql("mn_books_authors", keys)
 
 

@@ -22,7 +22,20 @@ from .changelog import (
     book_changelog,
     default_changelog_sql,
 )
-from .clean import YEAR_MAX, Bad, BookForm, CodeField, FlagField, Posted, TextField, cleaned, stale
+from .clean import (
+    PG_INT_MAX,
+    YEAR_MAX,
+    Bad,
+    BookForm,
+    CodeField,
+    FlagField,
+    IdField,
+    LangForm,
+    Posted,
+    TextField,
+    cleaned,
+    stale,
+)
 from .ops import get
 from .ops.books import _book_snap, _book_val
 
@@ -57,6 +70,25 @@ class CleanTests(SimpleTestCase):
         self.assertEqual(FlagField().clean(""), 0)
         self.assertEqual(CodeField(r"[a-z]{2,3}").clean("EN"), "en")
         self.assertRaises(ValidationError, CodeField(r"[a-z]{2,3}").clean, "english")
+
+    def test_codes_fit_their_column(self):
+        # langs.pk is varchar(10); the pattern alone would allow twelve.
+        post = {"pk": "abc-123456", "lang": "Test"}
+        self.assertEqual(cleaned(LangForm, post, "create", optional_pk=False)["pk"], "abc-123456")
+        self.assertRaises(Bad, cleaned, LangForm, dict(post, pk="abc-12345678"), "create", optional_pk=False)
+        self.assertRaises(Bad, cleaned, get("book_lang").form, {"fk_books": "1", "fk_langs": "abc-12345678"})
+
+    def test_ids_fit_a_postgres_integer(self):
+        self.assertEqual(IdField().clean(str(PG_INT_MAX)), PG_INT_MAX)
+        self.assertRaises(ValidationError, IdField().clean, str(PG_INT_MAX + 1))
+        self.assertRaises(Bad, cleaned, get("book_subject").form, {"fk_books": str(PG_INT_MAX + 1), "fk_subjects": "1"})
+
+    def test_ops_only_take_their_own_actions(self):
+        self.assertEqual(get("book_subject").actions, ("link", "unlink"))
+        self.assertEqual(get("book_author").actions, ("link", "update", "unlink"))
+        for name, action in (("book_subject", "delete"), ("book_author", "create"), ("subject", "unlink")):
+            with self.subTest(op=name, action=action), self.assertRaisesMessage(Bad, "not a valid action"):
+                get(name).validate(None, action, get(name).parse({}), None)
 
 
 class HeaderTests(SimpleTestCase):
@@ -111,11 +143,67 @@ class AccessControlTests(TestCase):
                 self.assertEqual(response.status_code, 302)
                 self.assertTrue(response["Location"].startswith("/login/"))
 
+    def test_non_cataloger_is_forbidden_on_private_pages(self):
+        user = get_user_model().objects.create_user("outsider", email="outsider@example.com")
+        self.client.force_login(user)
+        for url in PRIVATE_PAGES:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 403)
+
     def test_non_cataloger_cannot_propose_changes(self):
         user = get_user_model().objects.create_user("outsider", email="outsider@example.com")
         self.client.force_login(user)
         response = self.client.post("/change/propose/", {"op": "book", "action": "create"})
         self.assertEqual(response.status_code, 403)
+
+    def test_non_cataloger_is_refused_before_the_post_is_read(self):
+        # An unknown op or action is still a 403, not a validation message.
+        user = get_user_model().objects.create_user("outsider", email="outsider@example.com")
+        self.client.force_login(user)
+        for post in ({"op": "nonesuch", "action": "create"}, {"op": "book", "action": "nonesuch"}, {}):
+            with self.subTest(post=post):
+                self.assertEqual(self.client.post("/change/propose/", post).status_code, 403)
+
+    def test_unsupported_action_never_reaches_the_catalog(self):
+        self.client.force_login(self.cataloger())
+        posts = [
+            {"op": "book_subject", "action": "delete"},
+            {"op": "book_lang", "action": "delete", "fk_books": "1"},
+            {"op": "book_category", "action": "create", "fk_books": "1", "fk_categories": "1"},
+            {"op": "book_author", "action": "delete", "fk_books": "1", "fk_authors": "1"},
+            {"op": "author", "action": "link", "author": "Name"},
+            {"op": "attribute", "action": "unlink", "pk": "1"},
+        ]
+        for post in posts:
+            with self.subTest(post=post), mock.patch("catalog.changes.c.session") as session:
+                response = self.client.post("/change/propose/", post)
+                self.assertEqual(response.status_code, 302)  # a flash message, not a server error
+                session.assert_not_called()
+
+    def test_entity_code_in_the_url_is_checked(self):
+        self.client.force_login(self.cataloger())
+        with mock.patch("catalog.views.c.simple_entity") as lookup:
+            for url in ("/language/e%00n/", "/locc/A%00/", "/language/" + "a" * 11 + "/"):
+                with self.subTest(url=url):
+                    self.assertEqual(self.client.get(url).status_code, 404)
+            lookup.assert_not_called()
+            lookup.return_value = {"pk": "en", "name": "English"}
+            self.assertEqual(self.client.get("/language/en/").status_code, 200)
+
+    def test_oversized_int_pks_are_404(self):
+        self.client.force_login(self.cataloger())
+        huge = str(PG_INT_MAX + 1)
+        with (
+            mock.patch("catalog.views.c.book_page") as book,
+            mock.patch("catalog.views.c.author_page") as author,
+            mock.patch("catalog.views.c.simple_entity") as entity,
+        ):
+            for url in ("/book/%s/" % huge, "/author/%s/" % huge, "/subject/%s/" % huge):
+                with self.subTest(url=url):
+                    self.assertEqual(self.client.get(url).status_code, 404)
+            book.assert_not_called()
+            author.assert_not_called()
+            entity.assert_not_called()
 
     def test_cataloger_can_propose_changes(self):
         self.client.force_login(self.cataloger())
@@ -354,7 +442,7 @@ class BookSnapshotTests(SimpleTestCase):
         model.Attribute.nonfiling = column("nonfiling")
         row = {"pk": 11, "release_date": "2026-01-01", "title": "The Idiot", "copyrighted": 0, "updatemode": 0}
         with (
-            mock.patch.object(c, "book_row", lambda s, pk: dict(row, pk=pk)),
+            mock.patch.object(c, "book_row", lambda s, pk, for_update=False: dict(row, pk=pk)),
             mock.patch("catalog.ops.books._m", lambda: model),
         ):
             snap = _book_snap(session, {"pk": "11"})
@@ -453,10 +541,11 @@ class InviteTests(TestCase):
     def test_admin_create_user_emails_a_password_link(self):
         group = Group.objects.get(name=settings.CATALOGUER_GROUP)
         self._admin_client()
-        response = self.client.post(
-            reverse("admin:auth_user_add"),
-            {"username": "new", "email": "new@example.org", "groups": [group.pk]},
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse("admin:auth_user_add"),
+                {"username": "new", "email": "new@example.org", "groups": [group.pk]},
+            )
         self.assertEqual(response.status_code, 302)
         user = get_user_model().objects.get(username="new")
         self.assertFalse(user.has_usable_password())
@@ -518,13 +607,19 @@ class LoginUserRateTests(TestCase):
 
     tearDown = setUp  # buckets live for a minute; keep runs independent
 
-    def test_eleventh_try_for_one_username_is_blocked(self):
+    def _attempt(self, username, ip):
+        return self.client.post("/login/", {"username": username, "password": "wrong"}, REMOTE_ADDR=ip)
+
+    def test_username_throttle_does_not_lock_the_account(self):
+        # The per-username bucket only counts: blocking on it would let one
+        # attacker lock any known account out of logging in.
         for i in range(10):
-            response = self.client.post(
-                "/login/",
-                {"username": "target", "password": "wrong"},
-                REMOTE_ADDR="10.%d.%d.1" % (i // 256, i % 256),
-            )
+            response = self._attempt("target", "10.%d.%d.1" % (i // 256, i % 256))
             self.assertIn(response.status_code, (200, 302))
-        blocked = self.client.post("/login/", {"username": "target", "password": "wrong"}, REMOTE_ADDR="10.9.9.9")
-        self.assertEqual(blocked.status_code, 403)
+        response = self._attempt("target", "10.9.9.9")
+        self.assertNotEqual(response.status_code, 403)
+
+    def test_eleventh_try_from_one_ip_is_blocked(self):
+        for _ in range(10):
+            self.assertIn(self._attempt("someone", "10.9.9.9").status_code, (200, 302))
+        self.assertEqual(self._attempt("someone", "10.9.9.9").status_code, 403)

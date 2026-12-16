@@ -66,6 +66,7 @@
 <input type="hidden" name="fk_books" value="{{ book.pk }}">
 <input type="hidden" name="fk_authors" value="{{ row.pk }}">
 <input type="hidden" name="was_roles" value="{{ row.fk_roles }}">
+<input type="hidden" name="was_heading" value="{{ row.heading }}">
 <label class="vh" for="edit-role-{{ row.pk }}-{{ row.fk_roles }}">Role</label>
 <select id="edit-role-{{ row.pk }}-{{ row.fk_roles }}" name="fk_roles" title="Author role">
 {% for key, label in lookups.roles %}

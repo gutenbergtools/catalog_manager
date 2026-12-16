@@ -6,7 +6,14 @@ replaced by small fixtures. Production settings in ``common.py`` are still
 imported first, so template and middleware behaviour stays the same.
 """
 
+import os
+
 from .common import *  # noqa: F403
+
+# common.py mirrored the production DATABASES into PG*; the catalog is not
+# used in tests, so never leave those pointing at a real database.
+for _key in ("PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD"):
+    os.environ.pop(_key, None)
 
 # Django's own tables only; the catalog is a separate SQLAlchemy database.
 DATABASES = {

@@ -22,6 +22,7 @@ import os
 import smtplib
 import socket
 from email.message import EmailMessage
+from email.utils import parseaddr
 from pathlib import Path
 
 import procrastinate
@@ -56,43 +57,90 @@ def send_email(recipient, subject, body):
     message["Subject"] = subject
     message.set_content(body)
     try:
-        with smtplib.SMTP("localhost") as server:
+        with smtplib.SMTP("localhost", timeout=30) as server:
             server.send_message(message)
     except OSError as error:
         logging.getLogger(__name__).warning("Could not email %s: %s", recipient, error)
 
 
+def _ebook_number(value):
+    """The ebook as a positive int: it becomes part of filesystem paths."""
+    try:
+        ebook = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("Invalid ebook number.") from None
+    if ebook < 1:
+        raise ValueError("Invalid ebook number.")
+    return ebook
+
+
+def _under(base, *parts):
+    """A path inside base, refusing anything that resolves outside it."""
+    root = Path(base).resolve()
+    path = root.joinpath(*parts).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("Path escapes its directory.")
+    return path
+
+
+def _recipients(notify):
+    """Validated email addresses from the job payload, dropping anything odd."""
+    values = [notify] if isinstance(notify, str) else list(notify or [])
+    found = []
+    for value in values:
+        if not isinstance(value, str) or "\r" in value or "\n" in value:
+            continue
+        address = parseaddr(value)[1]
+        if address and "@" in address and address not in found:
+            found.append(address)
+    return ", ".join(found)
+
+
 def pull(ebook, metadata):
     """Pull an ebook's files, save its metadata if it is a new book, and start the catalog update."""
+    if not PUBLIC or not PRIVATE:
+        raise RuntimeError("Set PUBLIC and PRIVATE to the ibiblio folders.")
+    ebook = _ebook_number(ebook)
     origin = f"{UPSTREAM_REPO_DIR}{ebook}.git/"
-    target = os.path.join(PUBLIC, "files", str(ebook))
-    os.makedirs(target, exist_ok=True)
-    if not update_folder(origin, target):
+    target = _under(PUBLIC, "files", str(ebook))
+    target.mkdir(parents=True, exist_ok=True)
+    if not update_folder(origin, str(target)):
         raise RuntimeError(f"gitpull failed for ebook {ebook}")
 
     if metadata is not None:
         # A new book's catalog record, the contents of the Workflow's JSON
-        # file. fileinfo.py reads it from here.
-        Path(PRIVATE, "logs", "json", f"{ebook}.json").write_text(json.dumps(metadata), encoding="utf-8")
+        # file. fileinfo.py reads it from here. Write it atomically: a crash
+        # mid-write must not leave truncated JSON behind.
+        json_path = _under(PRIVATE, "logs", "json", f"{ebook}.json")
+        json_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = json_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(metadata), encoding="utf-8")
+        os.replace(tmp, json_path)
 
     # The dopush stage indexes the ebook when it finds this file. puller.py
     # moved a trigger file there. Here the job itself is the trigger.
-    Path(PRIVATE, "logs", "dopush", f"{ebook}.zip.trig").touch()
+    trigger = _under(PRIVATE, "logs", "dopush", f"{ebook}.zip.trig")
+    trigger.parent.mkdir(parents=True, exist_ok=True)
+    trigger.touch()
 
 
 @app.task(name="gitpull", queue="gitpull", retry=RETRIES, pass_context=True)
 def gitpull(context, ebook, metadata=None, notify=None):
     """Pull one ebook, then email the result to notify if the job names someone."""
+    recipient = _recipients(notify)
     try:
         pull(ebook, metadata)
     except Exception as error:
         # Earlier attempts are tried again, so only the last one is reported.
-        if notify and context.job.attempts >= RETRIES:
-            send_email(notify, f"Ebook {ebook}: gitpull failed", str(error))
+        # attempts counts the current run (the first attempt is 1).
+        if recipient and context.job.attempts >= RETRIES + 1:
+            send_email(recipient, f"Ebook {ebook}: gitpull failed", str(error))
         raise
-    if notify:
+    if recipient:
         send_email(
-            notify, f"Ebook {ebook}: gitpull succeeded", "The files were updated. The catalog update was started."
+            recipient,
+            f"Ebook {ebook}: gitpull succeeded",
+            "The files were updated. The catalog update was started.",
         )
 
 
@@ -105,4 +153,5 @@ async def retry_stalled_jobs(timestamp):
         await app.job_manager.retry_job(job)
 
 
-app.run_worker(queues=["gitpull"])
+if __name__ == "__main__":
+    app.run_worker(queues=["gitpull"])

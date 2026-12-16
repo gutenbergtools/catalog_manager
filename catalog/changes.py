@@ -18,7 +18,7 @@ def _record_changelog(session, who, sql):
     if not sql:
         return
     session.execute(
-        c._models().t_changelog.insert().values(time=func.now(), login=(who or "")[:80], sql=sql[:10000], script="bsm")
+        c._models().t_changelog.insert().values(time=func.now(), login=(who or "")[:80], sql=sql, script="bsm")
     )
 
 
@@ -28,6 +28,8 @@ def commit(user, op_name, action, post):
     op = registry.get(op_name)
     if not can_use_op(user, op):
         raise PermissionDenied
+    # Before the snapshot: it reads and locks rows for the posted keys.
+    op.allow(action)
     data = op.parse(post)
     who = actor_name(user)
     with c.session() as session:

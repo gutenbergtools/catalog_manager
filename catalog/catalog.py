@@ -1,23 +1,29 @@
 """Read/search layer over libgutenberg models."""
 
+import threading
 from contextlib import contextmanager
 
 from django.conf import settings
 from sqlalchemy import and_, exists, func, or_, select
 
-from .clean import like_pattern
+from .clean import PG_INT_MAX, like_pattern
+
+MAX_SEARCH_WORDS = 12
 
 _base = None
 _lib = None
+_models_lock = threading.Lock()
 
 
 def _models():
     global _base, _lib
     if _lib is None:
-        from libgutenberg import Models
-        from libgutenberg.GutenbergDatabase import Objectbase
+        with _models_lock:
+            if _lib is None:
+                from libgutenberg import Models
+                from libgutenberg.GutenbergDatabase import Objectbase
 
-        _base, _lib = Objectbase(False), Models
+                _base, _lib = Objectbase(False), Models
     return _lib
 
 
@@ -39,8 +45,23 @@ def _rows(session, stmt):
     return [dict(row) for row in session.execute(stmt).mappings()]
 
 
+def _as_int(value, limit=10):
+    """int() for untrusted text, or None: rejects unicode digits and huge values.
+
+    Catalog id columns are Postgres integer, so anything above PG_INT_MAX is
+    treated as plain text rather than bound as a number that the driver rejects.
+    """
+    text = str(value or "").strip()
+    if not text.isascii() or not text.isdigit() or len(text) > limit:
+        return None
+    number = int(text)
+    if number < 1 or number > PG_INT_MAX:
+        return None
+    return number
+
+
 def _paginate(stmt, session, page, size=None):
-    page = max(1, int(page or 1))
+    page = max(1, min(int(page or 1), 1_000_000))
     size = max(1, int(size or settings.PAGE_SIZE))
     total = session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
     rows = session.execute(stmt.limit(size).offset((page - 1) * size)).mappings().all()
@@ -59,8 +80,10 @@ def _titles(rows):
 
 def _book_query(query):
     cat = _models().t_v_appserver_books_4
-    if str(query).isdigit():
-        return cat.c.pk == int(query)
+    query = str(query or "").replace("\x00", "")
+    pk = _as_int(query)
+    if pk is not None:
+        return cat.c.pk == pk
     return cat.c.tsvec.op("@@")(func.websearch_to_tsquery("english", query))
 
 
@@ -125,19 +148,38 @@ def lookups():
 
 
 def exists_book(s, pk):
-    return s.get(_m().Book, int(pk)) is not None
+    book = _m().Book
+    return bool(s.scalar(select(book.pk).where(book.pk == int(pk)).limit(1)))
 
 
 def exists_author(s, pk):
-    return s.get(_m().Author, int(pk)) is not None
+    author = _m().Author
+    return bool(s.scalar(select(author.id).where(author.id == int(pk)).limit(1)))
 
 
 def exists_subject(s, pk):
-    return s.get(_m().Subject, int(pk)) is not None
+    subject = _m().Subject
+    return bool(s.scalar(select(subject.id).where(subject.id == int(pk)).limit(1)))
 
 
-def book_row(session, pk):
-    book = session.get(_m().Book, int(pk))
+def _lock_get(session, model, pk, pk_attr, for_update):
+    """Load a row, locking only its own table when asked.
+
+    ``with_for_update`` on ``session.get`` can join related collections and
+    then fail with ``FOR UPDATE cannot be applied to the nullable side of an
+    outer join`` (authors → aliases). Lock the pk first, then load.
+    """
+    pk = int(pk)
+    if for_update:
+        col = getattr(model, pk_attr)
+        if session.scalar(select(col).where(col == pk).with_for_update()) is None:
+            return None
+        return session.get(model, pk, populate_existing=True)
+    return session.get(model, pk)
+
+
+def book_row(session, pk, for_update=False):
+    book = _lock_get(session, _m().Book, pk, "pk", for_update)
     if book is None:
         return None
     text = (book.title or "").replace("\r\n", "\n").replace("\r", "\n").strip()
@@ -153,8 +195,8 @@ def book_row(session, pk):
     }
 
 
-def author_row(session, pk):
-    author = session.get(_m().Author, int(pk))
+def author_row(session, pk, for_update=False):
+    author = _lock_get(session, _m().Author, pk, "id", for_update)
     if author is None:
         return None
     return {
@@ -189,9 +231,10 @@ def search_authors(query, page=1, size=None, sort=""):
     )
     if query:
         patterns = _name_patterns(query)
+        pk = _as_int(query)
         stmt = (
-            stmt.where(m.Author.id == int(query))
-            if str(query).isdigit()
+            stmt.where(m.Author.id == pk)
+            if pk is not None
             else stmt.where(
                 or_(
                     *[m.Author.name.ilike(q, escape="\\") for q in patterns],
@@ -210,8 +253,8 @@ def search_authors(query, page=1, size=None, sort=""):
 
 def search_books(query, page=1, size=None, sort=""):
     rows, total = _search_books(query, page, size, sort=sort)
-    if str(query).isdigit():
-        pk = int(query)
+    pk = _as_int(query)
+    if pk is not None and page <= 1:
         if not any(row["pk"] == pk for row in rows):
             with session() as s:
                 book = book_row(s, pk)
@@ -306,7 +349,12 @@ def author_books(session, pk, sort=""):
 
 def author_book_count(session, pk):
     m = _m()
-    return session.scalar(select(func.count()).select_from(m.BookAuthor).where(m.BookAuthor.fk_authors == int(pk))) or 0
+    return (
+        session.scalar(
+            select(func.count(func.distinct(m.BookAuthor.fk_books))).where(m.BookAuthor.fk_authors == int(pk))
+        )
+        or 0
+    )
 
 
 def linked(session, table, book_pk, other_field, other_pk, extras=None):
@@ -321,12 +369,13 @@ def search_entity(model, pk_attr, label_attr, query, page, pk_is_str=False):
     stmt = select(pkcol.label("pk"), label.label("name"))
     if query:
         pattern = "%" + like_pattern(query) + "%"
-        words = query.replace(",", " ").split()
+        # Each word becomes one ILIKE clause; keep the statement bounded.
+        words = query.replace(",", " ").split()[:MAX_SEARCH_WORDS]
         if pk_is_str:
-            stmt = stmt.where(pkcol.ilike(query) | label.ilike(pattern, escape="\\"))
-        elif str(query).isdigit():
+            stmt = stmt.where(pkcol.ilike(pattern, escape="\\") | label.ilike(pattern, escape="\\"))
+        elif (pk := _as_int(query)) is not None:
             # a bare number is the item's own number
-            stmt = stmt.where(or_(pkcol == int(query), label.ilike(pattern, escape="\\")))
+            stmt = stmt.where(or_(pkcol == pk, label.ilike(pattern, escape="\\")))
         elif len(words) > 1:
             # vague searches: every word present, in any order
             every = and_(*[label.ilike("%" + like_pattern(w) + "%", escape="\\") for w in words])
@@ -359,8 +408,8 @@ def simple_entity(model, pk_attr, label_attr, pk, str_pk=False):
         return None if row is None else {"pk": getattr(row, pk_attr), "name": getattr(row, label_attr)}
 
 
-def attribute_row(session, pk):
-    row = session.get(_m().Attribute, int(pk))
+def attribute_row(session, pk, for_update=False):
+    row = _lock_get(session, _m().Attribute, pk, "pk", for_update)
     if row is None:
         return None
     return {
@@ -374,8 +423,8 @@ def attribute_row(session, pk):
     }
 
 
-def alias_row(session, pk):
-    row = session.get(_m().Alias, int(pk))
+def alias_row(session, pk, for_update=False):
+    row = _lock_get(session, _m().Alias, pk, "pk", for_update)
     if row is None:
         return None
     return {"pk": row.pk, "fk_authors": row.fk_authors, "alias": row.alias, "heading": int(row.heading or 0)}

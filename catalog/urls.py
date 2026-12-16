@@ -7,9 +7,18 @@ from django_ratelimit.decorators import ratelimit
 
 from . import views
 from .jobs import views as job_views
+from .proxy import client_ip
 
 throttle_login = ratelimit(key="ip", rate=settings.RATE_LOGIN, method="POST", block=True)
-throttle_user = ratelimit(key="post:username", rate=settings.RATE_LOGIN_USER, method="POST", block=True)
+# Scope the second bucket to (client, username): blocking a bare username would
+# let one attacker lock a known account out, and a non-blocking counter is
+# useless. Rotating IPs still hit the per-IP throttle above.
+throttle_user = ratelimit(
+    key=lambda group, request: "%s:%s" % (client_ip(request), (request.POST.get("username") or "").strip().lower()),
+    rate=settings.RATE_LOGIN_USER,
+    method="POST",
+    block=True,
+)
 admin.site.login = throttle_login(throttle_user(admin.site.login))
 urlpatterns = [
     path("", views.home, name="home"),

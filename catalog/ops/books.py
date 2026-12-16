@@ -1,13 +1,12 @@
 """Book edits: the record, its authors and its simple links."""
 
-from datetime import date
-
+from django.utils import timezone
 from django.utils.dateparse import parse_date
 from sqlalchemy import and_, select, text
 
 from .. import catalog as c
 from ..changelog import book_author_changelog, book_changelog
-from ..clean import LANG_RE, LOCC_RE, Bad, BAForm, BookForm, CodeField, cleaned
+from ..clean import LANG_RE, LOCC_RE, Bad, BAForm, BookForm, CodeField, Posted, cleaned
 from .helpers import (
     Op,
     _ids,
@@ -33,7 +32,7 @@ def article_length(title):
 
 
 def _book_get(session, pk):
-    row = _pick(c.book_row(session, pk), ("pk", "release_date", "title", "copyrighted", "updatemode"))
+    row = _pick(c.book_row(session, pk, for_update=True), ("pk", "release_date", "title", "copyrighted", "updatemode"))
     if row:
         a = _m().Attribute
         row["nonfiling"] = session.scalar(select(a.nonfiling).where(a.fk_books == pk, a.fk_attriblist == 245)) or 0
@@ -48,7 +47,12 @@ def _book_val(session, action, data, before):
         raise Bad("Books cannot be deleted here.")
     exists_state(action, before, "ebook")
     _refuse_stale(before, data, ("release_date", "title", "nonfiling", "copyrighted", "updatemode"))
-    data["release_date"] = data.get("release_date") or date.today().isoformat()
+    if not data.get("release_date"):
+        # Do not silently write today's date over an update: keep the old
+        # value, or fail below if there never was one.
+        data["release_date"] = (
+            timezone.localdate().isoformat() if action == "create" else (before or {}).get("release_date") or ""
+        )
     data["copyrighted"] = data.get("copyrighted") or 0
     data["updatemode"] = data.get("updatemode") or 0
     data["nonfiling"] = data.get("nonfiling") or 0
@@ -60,7 +64,7 @@ def _book_val(session, action, data, before):
 
 
 def _book_apply(session, action, before, after):
-    parsed = parse_date(str(after.get("release_date") or date.today().isoformat())[:10])
+    parsed = parse_date(str(after.get("release_date") or "")[:10])
     if parsed is None:
         raise Bad("Enter the official release date.")
     row = apply_row(
@@ -131,7 +135,7 @@ add_link("book_category", "t_mn_books_categories", "fk_categories", "category", 
 
 
 def _ba_snap(session, data):
-    data = dict(data)
+    data = Posted(dict(data), getattr(data, "posted", ()))
     data["fk_roles"] = data.get("fk_roles") or "cr"
     bound = cleaned(BAForm, data)
     role = bound.get("was_roles") or bound["fk_roles"]
@@ -150,12 +154,16 @@ def _ba_snap(session, data):
             "fk_books": bound["fk_books"],
             "fk_authors": bound["fk_authors"],
             "fk_roles": row["fk_roles"],
+            # stale() looks up "was_roles" against this alias.
+            "roles": row["fk_roles"],
             "heading": row.get("heading"),
         }
     )
 
 
 def _ba_val(session, action, data, before):
+    # Serialize edits to this book's author links.
+    session.execute(select(_m().Book.pk).where(_m().Book.pk == data["fk_books"]).with_for_update())
     if not c.exists_book(session, data["fk_books"]):
         raise Bad("No such ebook.")
     if not c.exists_author(session, data["fk_authors"]):
@@ -167,6 +175,8 @@ def _ba_val(session, action, data, before):
         raise Bad("Already linked.")
     if action in ("unlink", "update") and not before:
         raise Bad("Not linked.")
+    if action == "update":
+        _refuse_stale(before, data, ("roles", "heading"))
     return {
         "fk_books": data["fk_books"],
         "fk_authors": data["fk_authors"],
@@ -184,9 +194,17 @@ def _ba_apply(session, action, before, after):
             table.c.fk_authors == after["fk_authors"],
             table.c.fk_roles == (before or after)["fk_roles"],
         )
-        session.execute(table.update().where(where).values(fk_roles=after["fk_roles"], heading=after["heading"]))
+        result = session.execute(
+            table.update().where(where).values(fk_roles=after["fk_roles"], heading=after["heading"])
+        )
+        if not result.rowcount:
+            raise Bad("This link changed after you opened it. Reload, then save again.")
     else:
-        link_apply(session, table, action == "link", keys, {"heading": after["heading"]})
+        # Unlink the link that was actually matched (the old role), not the
+        # posted one: the same author can be linked under several roles.
+        target = before if action == "unlink" and before else after
+        keys = {"fk_books": target["fk_books"], "fk_authors": target["fk_authors"], "fk_roles": target["fk_roles"]}
+        link_apply(session, table, action, keys, {"heading": after["heading"]})
     return after
 
 
@@ -197,4 +215,5 @@ Op(
     validate=_ba_val,
     apply=_ba_apply,
     changelog_sql=book_author_changelog,
+    actions=("link", "update", "unlink"),
 )

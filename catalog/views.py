@@ -13,18 +13,26 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 from django_ratelimit.decorators import ratelimit
-from sqlalchemy.exc import DataError, IntegrityError
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, SQLAlchemyError
 
 from . import catalog as c
 from . import changes as ch
-from .clean import Bad
+from .clean import CODE_MAX, PG_INT_MAX, Bad
 from .models import can_use_app
 
 log = logging.getLogger(__name__)
 
 
 def _num(raw, default):
-    return int(raw) if re.fullmatch(r"[+-]?\d+", str(raw).strip()) else default
+    text = str(raw).strip()
+    return int(text) if re.fullmatch(r"[+-]?\d{1,9}", text) else default
+
+
+def _int_pk(pk, message):
+    """URL ``<int:pk>`` values that cannot be a catalog id become 404s."""
+    if not isinstance(pk, int) or pk < 1 or pk > PG_INT_MAX:
+        raise Http404(message)
+    return pk
 
 
 def _page_number(request, key="page"):
@@ -32,7 +40,7 @@ def _page_number(request, key="page"):
 
 
 def _pager_context(total, page, size=None, qs="", param="page"):
-    size = size or settings.PAGE_SIZE
+    size = max(1, size or settings.PAGE_SIZE)
     pages = max(1, -(-total // size))
     page = min(max(1, page), pages)
     return {
@@ -58,7 +66,7 @@ def _qs(request, *drop):
 def _paged_rows(fetch, page, qs="", param="page", size=None):
     rows, total = fetch(page)
     pager = _pager_context(total, page, size=size, qs=qs, param=param)
-    if pager["page"] != page:
+    if not rows and pager["page"] != page:
         rows, total = fetch(pager["page"])
         pager = _pager_context(total, pager["page"], size=size, qs=qs, param=param)
     return rows, pager
@@ -147,8 +155,37 @@ def change_propose(request):
     except Bad as exc:
         messages.error(request, str(exc))
     except (DataError, IntegrityError) as exc:
-        log.warning("Database refused %s %s from %s: %s", op_name, action, request.user, exc)
+        # Keep the statement and bound values (in exc) out of the logs.
+        log.warning(
+            "Database refused %s %s from %s: %s %s",
+            op_name,
+            action,
+            request.user,
+            exc.__class__.__name__,
+            getattr(exc.orig, "sqlstate", "") or "",
+        )
         messages.error(request, "The database refused that change. Nothing was saved.")
+    except DBAPIError as exc:
+        # A deadlock or serialization failure: nothing was committed, so the
+        # edit can simply be tried again.
+        log.warning(
+            "Database error on %s %s from %s: %s %s",
+            op_name,
+            action,
+            request.user,
+            exc.__class__.__name__,
+            getattr(exc.orig, "sqlstate", "") or "",
+        )
+        messages.error(request, "The database was busy. Nothing was saved; try again.")
+    except SQLAlchemyError as exc:
+        log.warning(
+            "Catalog error on %s %s from %s: %s",
+            op_name,
+            action,
+            request.user,
+            exc.__class__.__name__,
+        )
+        messages.error(request, "That change could not be saved. Try again.")
     return redirect(fallback)
 
 
@@ -163,7 +200,7 @@ def books(request):
 
 
 def book_detail(request, pk):
-    data = _or404(c.book_page(pk), "No such ebook.")
+    data = _or404(c.book_page(_int_pk(pk, "No such ebook.")), "No such ebook.")
     data.update(lookups=c.lookups())
     return render(request, "book.html", data)
 
@@ -180,7 +217,7 @@ def authors(request):
 
 def author_detail(request, pk):
     sort = request.GET.get("sort", "").strip()
-    data = _or404(c.author_page(pk, sort), "No such author.")
+    data = _or404(c.author_page(_int_pk(pk, "No such author."), sort), "No such author.")
     data.update(lookups=c.lookups(), sort=sort, sorts=AUTHOR_BOOK_SORTS)
     return render(request, "author.html", data)
 
@@ -255,9 +292,16 @@ def entity(request, name, pk=None):
     }
     if pk is None:
         return _listing(request, lambda q, p, sort: meta["search"](q, p), "entities.html", "rows", context)
+    kind = meta["kind"].lower()
+    if isinstance(pk, str) and (len(pk) > CODE_MAX or "\x00" in pk):
+        # <str:pk> takes anything but "/": a NUL byte cannot be bound as
+        # Postgres text, and no code is longer than its column.
+        raise Http404("No such %s." % kind)
+    if not meta.get("str_pk", False):
+        pk = _int_pk(pk, "No such %s." % kind)
     row = _or404(
         c.simple_entity(meta["model"], meta["pk_attr"], meta["label_attr"], pk, meta.get("str_pk", False)),
-        "No such %s." % meta["kind"].lower(),
+        "No such %s." % kind,
     )
     context.update(kind=meta["kind"], row=row)
     return render(request, "entity.html", context)
@@ -286,8 +330,10 @@ def link_search(request):
     return JsonResponse({"results": results[:8], "total": total, "more": more})
 
 
-home = login_required(home)
-change_propose = login_required(
+home = _cat(home)
+# _cat first: authorization is settled before any posted value is read, so a
+# signed-in account outside the cataloguer group gets a 403 for every post.
+change_propose = _cat(
     require_POST(ratelimit(key="user", rate=settings.RATE_POST, method="POST", block=True)(change_propose))
 )
 books, book_detail, authors, author_detail, entity, link_search = map(

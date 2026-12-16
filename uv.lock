@@ -42,9 +42,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "django", specifier = ">=5.0,<5.3" },
+    { name = "django", specifier = ">=5.2,<5.3" },
     { name = "django-ratelimit", specifier = ">=4.1" },
-    { name = "gunicorn", specifier = ">=21.2" },
+    { name = "gunicorn", specifier = ">=23.0" },
     { name = "libgutenberg", specifier = ">=0.11.1" },
     { name = "procrastinate", specifier = ">=3.12" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.1" },

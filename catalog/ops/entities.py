@@ -46,6 +46,7 @@ add_entity(
     str_pk=True,
     in_use=_lang_in_use,
     in_use_msg="Unlink this language from every book and MARC field before deleting.",
+    stale_keys=("lang",),
 )
 add_entity(
     "locc",

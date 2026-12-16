@@ -12,6 +12,7 @@ from .helpers import (
     _refuse_stale,
     apply_row,
     exists_state,
+    lock_row,
     snap_pk,
 )
 
@@ -21,6 +22,10 @@ from .helpers import (
 def _author_val(session, action, data, before):
     if action == "delete":
         _need(before, "author")
+        # Lock the author: a book link inserted before the count would
+        # otherwise slip past the in-use check.
+        if lock_row(session, _m().Author, int(data["pk"]), "id") is None:
+            raise Bad("That author no longer exists.")
         if c.author_book_count(session, data["pk"]):
             raise Bad("Unlink this author from every book before deleting.")
         return {"pk": data["pk"]}
@@ -34,7 +39,9 @@ def _author_apply(session, action, before, after):
     if action == "delete":
         session.execute(delete(m.Alias).where(m.Alias.fk_authors == after["pk"]))
         session.execute(delete(m.AuthorUrl).where(m.AuthorUrl.fk_authors == after["pk"]))
-        session.execute(delete(m.Author).where(m.Author.id == after["pk"]))
+        result = session.execute(delete(m.Author).where(m.Author.id == after["pk"]))
+        if not result.rowcount:
+            raise Bad("That author no longer exists.")
         return after
     return apply_row(
         session,
@@ -50,19 +57,23 @@ def _author_apply(session, action, before, after):
             "note": after["note"] or None,
         },
         "id",
+        # Let the database assign the id so the sequence stays ahead.
+        honor_pk=False,
     )
 
 
 Op(
     "author",
     form=AuthorForm,
-    snapshot=snap_pk(c.author_row),
+    snapshot=snap_pk(lambda session, pk: c.author_row(session, pk, for_update=True)),
     validate=_author_val,
     apply=_author_apply,
 )
 
 
 def _alias_val(session, action, data, before):
+    if action == "create" and before:
+        raise Bad("That alias already exists.")
     after = _child_val(session, action, data, before, "alias", "fk_authors", "author", c.exists_author)
     if action == "delete":
         return after
@@ -76,13 +87,13 @@ def _alias_apply(session, action, before, after):
         if action != "delete"
         else {}
     )
-    return apply_row(session, _m().Alias, action, after, values)
+    return apply_row(session, _m().Alias, action, after, values, honor_pk=False)
 
 
 Op(
     "alias",
     form=AliasForm,
-    snapshot=snap_pk(c.alias_row),
+    snapshot=snap_pk(lambda session, pk: c.alias_row(session, pk, for_update=True)),
     validate=_alias_val,
     apply=_alias_apply,
 )
